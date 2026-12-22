@@ -5,7 +5,7 @@
 # PP4DAndroid — Persona 4: Dancing All Night (PS Vita → Android ARM64)
 
 <p align="center">
-  <img src="PP4DAndroid/assets/pp4dandroid_logo_white_rounded.png" alt="PP4DAndroid Logo" width="520" />
+  <img src="PP4DAndroid/assets/pp4dandroid_logo_bg.png" alt="PP4DAndroid Logo" width="520" />
 </p>
 
 <p align="center">
