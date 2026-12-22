@@ -1,0 +1,110 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.isFile()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def releaseStorePath = System.getenv('PP4D_STORE_FILE') ?: keystoreProps.getProperty('storeFile')
+def releaseStorePass = System.getenv('PP4D_STORE_PASSWORD') ?: keystoreProps.getProperty('storePassword')
+def releaseKeyAlias  = System.getenv('PP4D_KEY_ALIAS') ?: keystoreProps.getProperty('keyAlias')
+def releaseKeyPass   = System.getenv('PP4D_KEY_PASSWORD') ?: keystoreProps.getProperty('keyPassword')
+def releaseKeystore  = releaseStorePath ? rootProject.file(releaseStorePath) : null
+def hasReleaseSign   = releaseKeystore != null && releaseKeystore.isFile() && releaseStorePass && releaseKeyAlias && releaseKeyPass
+def releaseCertSha256 = ''
+if (hasReleaseSign) {
+    for (String ksType : ['PKCS12', 'JKS']) {
+        try {
+            def ks = KeyStore.getInstance(ksType)
+            releaseKeystore.withInputStream { ks.load(it, releaseStorePass.toCharArray()) }
+            def cert = ks.getCertificate(releaseKeyAlias)
+            if (cert != null) {
+                byte[] d = MessageDigest.getInstance('SHA-256').digest(cert.encoded)
+                releaseCertSha256 = d.collect { String.format('%02x', it & 0xff) }.join('')
+                break
+            }
+        } catch (Throwable ignored) {}
+    }
+}
+
+android {
+    namespace 'com.pp4dandroid.xgowther2102'
+    compileSdk 35
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'com.pp4dandroid.xgowther2102'
+        minSdk 29
+        targetSdk 35
+        versionCode 2
+        versionName '0.2.0-alpha'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_PLATFORM=android-29', '-DANDROID_STL=none'
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (hasReleaseSign) {
+            release {
+                storeFile releaseKeystore
+                storePassword releaseStorePass
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            jniDebuggable false
+            buildConfigField 'String', 'RELEASE_CERT_SHA256', '""'
+        }
+        release {
+            debuggable false
+            jniDebuggable false
+            minifyEnabled false
+            buildConfigField 'String', 'RELEASE_CERT_SHA256', '"' + releaseCertSha256 + '"'
+            if (hasReleaseSign) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation files('libs/SDL3-3.4.22.aar')
+}

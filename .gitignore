@@ -1,0 +1,58 @@
+# Dumps del juego, firmware y ejecutables
+Engine/PCSE00764/
+Firmware/
+*.cpk
+*.CPK
+*.pup
+*.PUP
+*.suprx
+*.suprx.elf
+*.sfo
+*.SFO
+*.trp
+*.TRP
+eboot.bin
+*.img
+
+# Código recompilado / módulos generados desde el juego
+Engine/game/
+Engine/modules/
+
+# Llaves de firma y APKs empaquetados
+keystore.properties
+PP4DAndroid/keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# Toolchains, builds y cachés de Gradle/CMake/IDE
+PP4DPC/
+PP4DAndroid/.gradle/
+PP4DAndroid/build/
+PP4DAndroid/app/build/
+PP4DAndroid/app/.cxx/
+PP4DAndroid/local.properties
+.gradle/
+build/
+.idea/
+.vscode/
+*.iml
+__pycache__/
+*.pyc
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Notas internas
+RELEASE_NOTES_*.md
+RE_MAP.md
+PLAN_LIBP4D.md
+capturas_nosubir/
+*nosubir*
+/Captura de pantalla*.png
+/SNOWFLAKES*.mp3
+/persona-4-dancing-header.jpg
+/logo.png
+/assets/

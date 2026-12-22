@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="P4dTheme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#0B0A10</item>
+        <item name="android:colorBackground">#0B0A10</item>
+        <item name="android:statusBarColor">#0B0A10</item>
+        <item name="android:navigationBarColor">#0B0A10</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
