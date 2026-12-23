@@ -15,7 +15,7 @@ get_filename_component(P4D_ENGINE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../En
 
 file(GLOB GAME_SRCS "${P4D_ENGINE}/game/*.c")
 file(GLOB MOD_SRCS "${P4D_ENGINE}/modules/*.c")
-file(GLOB CORE_SRCS "${P4D_ENGINE}/runtime/core/*.c")
+file(GLOB CORE_SRCS "${P4D_ENGINE}/runtime/core/*.c") # includes mods.c, cheats.c
 file(GLOB GFX_SRCS "${P4D_ENGINE}/runtime/gfx/*.c")
 file(GLOB AUDIO_SRCS "${P4D_ENGINE}/runtime/audio/*.c")
 file(GLOB MEDIA_SRCS "${P4D_ENGINE}/runtime/media/*.c")

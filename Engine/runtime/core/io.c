@@ -20,6 +20,7 @@
 #include "hle.h"
 #include "guestwatch.h"
 #include "p4d_vfs.h"
+#include "mods.h"
 
 /* ---- files: a Vita path "dev:rest" is <RECOMP_FS>/dev/rest on the host (app0: is the game's
  * install folder, ux0:data its data); "/dev/rest" (FIOS's own spelling) the same; a relative path
@@ -82,7 +83,13 @@ const char *host_path_str(const char *p, char *buf, size_t n) {
 		const char *colon = strchr(p, ':'), *slash = strchr(p, '/');
 		int dl = colon && (!slash || colon < slash) ? (int)(colon - p) : slash ? (int)(slash - p) : (int)strlen(p);
 		const char *rest = p + dl; if (*rest == ':' || *rest == '/') rest++; while (*rest == '/') rest++;
-		if (dl == 4 && !strncmp(p, "app0", 4)) { snprintf(buf, n, "%s/%s", host_app0(), rest); keep = strlen(host_app0()); }
+		if (dl == 4 && !strncmp(p, "app0", 4)) {
+			if (!strcmp(rest, "mods_merged.cpk")) {
+				const char *mp = p4d_mods_cpk_path();
+				if (mp) { snprintf(buf, n, "%s", mp); return buf; }
+			}
+			snprintf(buf, n, "%s/%s", host_app0(), rest); keep = strlen(host_app0());
+		}
 		else if (dl == 8 && !strncmp(p, "addcont0", 8) && p4d_r) {
 			p4d_vfs_resolve(p, buf, n);
 			const char *sl = strstr(buf, "/addcont0");

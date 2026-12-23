@@ -7,6 +7,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -80,11 +81,20 @@ public final class SetupWizardOverlay extends FrameLayout {
         }
     }
 
+    private int animSeq = 0;
+    private static final DecelerateInterpolator WIZ_DECEL = new DecelerateInterpolator(1.7f);
+
     public void open(int startStep) {
         step = Math.max(0, Math.min(3, startStep));
+        animSeq++;
+        animate().cancel();
+        setAlpha(0f);
+        setScaleX(0.96f);
+        setScaleY(0.96f);
         setVisibility(VISIBLE);
         bringToFront();
         refresh();
+        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(WIZ_DECEL).start();
     }
 
     public void openAtFirstMissing() {
@@ -96,7 +106,17 @@ public final class SetupWizardOverlay extends FrameLayout {
     }
 
     public void close() {
-        setVisibility(GONE);
+        if (getVisibility() != VISIBLE) return;
+        final int seq = ++animSeq;
+        animate().cancel();
+        animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(140L).setInterpolator(WIZ_DECEL)
+            .withEndAction(() -> {
+                if (animSeq != seq) return;
+                setVisibility(GONE);
+                setAlpha(1f);
+                setScaleX(1f);
+                setScaleY(1f);
+            }).start();
     }
 
     private void buildShell() {
@@ -127,7 +147,7 @@ public final class SetupWizardOverlay extends FrameLayout {
         hdrTxt.addView(title);
 
         TextView sub = new TextView(ctx);
-        sub.setText("PP4DAndroid v0.2.0-alpha \u00B7 PCSE00764 + FW 3.74 \u00B7 " + IniStore.BASE_DIR);
+        sub.setText("PP4DAndroid v0.3.0-alpha \u00B7 PCSE00764 + FW 3.74 \u00B7 " + IniStore.BASE_DIR);
         sub.setTextColor(th.textMuted);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
         sub.setTypeface(Typeface.MONOSPACE);
@@ -275,6 +295,10 @@ public final class SetupWizardOverlay extends FrameLayout {
         else if (step == 1) buildStepGame(dc, th);
         else if (step == 2) buildStepFw(dc, th);
         else buildStepReady(dc, th);
+        bodyCol.animate().cancel();
+        bodyCol.setAlpha(0f);
+        bodyCol.setTranslationY(dp(10));
+        bodyCol.animate().alpha(1f).translationY(0f).setDuration(170L).setInterpolator(WIZ_DECEL).start();
 
         backBtn.setEnabled(step > 0);
         backBtn.setAlpha(step > 0 ? 1f : 0.45f);

@@ -21,9 +21,9 @@
   <img src="https://img.shields.io/badge/SDL3-Android-1A5C9A" alt="SDL3 Android" />
 </p>
 
-> **Versión actual:** `v0.2.0-alpha` · **Creador del port:** `xGowther2102`
+> **Versión actual:** `v0.3.0-alpha` · **Creador del port:** `xGowther2102`
 
-**PP4DAndroid** es un port nativo monocapa (`libp4d.so`) de **Persona 4: Dancing All Night (`PCSE00764`, US)** para Android ARM64 mediante recompilación estática en lugar de emulación tradicional, con **Vulkan nativo**, **audio AAudio**, cinemáticas **H.264** (`AMediaCodec`), control táctil **Dual Ring (`960×544`)** editable en vivo, soporte amplio de **mandos físicos**, sistema de **Logros** y **launcher propio**.
+**PP4DAndroid** es un port nativo recompilado (`libp4d.so`) de **Persona 4: Dancing All Night (`PCSE00764`, US)** para Android ARM64 mediante recompilación estática en lugar de emulación tradicional, con **Vulkan nativo**, **audio AAudio**, cinemáticas **H.264** (`AMediaCodec`), control táctil **Dual Ring (`960×544`)** editable en vivo, soporte amplio de **mandos físicos**, sistema de **Logros** y **launcher propio**.
 
 ---
 
@@ -36,28 +36,31 @@
 
 ---
 
-## Estado del proyecto (`v0.2.0-alpha`)
+## Estado del proyecto (`v0.3.0-alpha`)
 
 | Área | Estado | Notas |
 | :--- | :--- | :--- |
-| Motor monocapa ARM64 / Vulkan | Jugable | **60 FPS** en menús/resultados, **47–58 FPS** en canciones 3D pesadas (POCO F3 / Adreno 650), **30 FPS** automáticos en FMVs H.264 y caché de shaders (`recipes.txt`). |
+| Motor nativo recompilado ARM64 / Vulkan | Jugable | **60 FPS** en menús/resultados, **47–58 FPS** en canciones 3D pesadas (POCO F3 / Adreno 650), **30 FPS** automáticos en FMVs H.264 y caché de shaders (`recipes.txt`). |
 | Audio AAudio | Funcional | Cola `64–68 ms`, **`0` underruns** medidos en canción completa (`10 min`), ajuste A/V (`-40` a `+40 ms`). |
 | Control Dual Ring `960×544` + Editor `✎` | Funcional | Cambio automático vía `DanceProcess` (`st=11`), editor en vivo para mover/escalar (`65%–160%`) botones `SCR`, dianas Ring y grupos Classic; `✎`/`✕` se ajustan solos ante las métricas. |
 | Mandos físicos + navegación launcher | Funcional | Filtro anti-OEM, remapeo de 12 botones, preset Nintendo `A↔B/X↔Y`, prompts dinámicos (`AUTO|PS|XBOX|SWITCH`) y navegación completa del launcher (`L1/R1/L2/R2/D-Pad/sticks/A/B/START`). |
-| Launcher (6 pestañas), Logros y Updater | Funcional | `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, `idioma AUTO`, extractor automático `PSVUPDAT.PUP`, métricas PDG3 ajustables (transparencia `0–100%` y tamaño), notas Markdown y verificación de firma + `SHA-256`. |
+| Launcher (6 pestañas), Logros y Updater | Funcional | `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, `idioma AUTO`, extractor automático `PSVUPDAT.PUP`, métricas PDG3 ajustables (transparencia `0–100%` y tamaño), transiciones fluidas, glosario claro, notas Markdown y verificación de firma + `SHA-256`. |
 | `Root Kernel Boost` | Experimental | Opcional (`su -c`), apagado por defecto; ajusta `uclamp`, `schedutil`, `sconfig` y `kgsl min_freq` solo al jugar y restaura valores originales al pausar o salir. |
+| Cargador de Mods (`.zip`) | Funcional | Prioridad FIFO en `/sdcard/PP4DAndroid/mods/`; superpone `data.cpk` sin tocar dumps originales y admite `strings_eboot.tsv` + 28 alertas `@alert:00..27`. |
+| Trucos en vivo | Funcional | Efímeros en RAM desde `AJUSTES → TRUCOS` y `Quick Menu → TRUCOS` (`No-Fail`, `Max Hype`, `Auto Fever`, `Good=Combo`, `All Perfect`, timing, velocidad/visibilidad de notas, ocultar HUD, `Debug Menu [EXP]`) y acciones de guardado con backup `.zip`. |
 | Diagnóstico y Logs | Funcional | `pp4d_perf.log` (rotación automática a `pp4d_perf.prev.log`, tope `2 MB`), `pp4d_crash.log` (Java + nativo), `pp4d_diagnostics.txt` y exportación `.zip`. |
 
 ---
 
 ## Características técnicas
 
-- **Arquitectura monocapa (`libp4d.so`):** recompilación estática `ARMv7 → C → ARM64` sin JIT ni emulación de CPU tradicional, enlazada con runtime HLE propio (`loader`, `vfs`, `kernel`, `apputil`, `trophy`), aislamiento de proceso (`:game` en `P4dActivity` + launcher dedicado en `LauncherActivity`) y directorio dedicado `/sdcard/PP4DAndroid/`.
+- **Recompilación nativa directa (`libp4d.so`):** recompilación estática `ARMv7 → C → ARM64` sin JIT ni emulación de CPU tradicional, enlazada con runtime HLE propio (`loader`, `vfs`, `kernel`, `apputil`, `trophy`), aislamiento de proceso (`:game` en `P4dActivity` + launcher dedicado en `LauncherActivity`) y directorio dedicado `/sdcard/PP4DAndroid/`.
 - **Renderizado Vulkan 1.1+ y vídeo H.264:** traducción `GXM/USSE → SPIR-V` con compilación asíncrona multihilo (`build_worker`), blending programable `FB U8` sin copia, caché persistente de shaders (`shader_cache/recipes.txt`), escalado `1x`/`2x` (`960×544` / `1920×1088`), filtrado anisotrópico hasta `16x`, `FXAA 3.11`, `CAS Sharpen`, `Frames in Flight (1–3)`, `Present Mode` (`MAILBOX`/`FIFO`/`IMMEDIATE`), objetivo `60 FPS` con cambio automático a `30 FPS` en cinemáticas **H.264** decodificadas por hardware (`AMediaCodec`).
 - **Audio de baja latencia y sincronización:** salida nativa **AAudio** vía `SDL3`, decodificación `libatrac9` + HLE `SceNgs`, cola configurable (`1–4` buffers; `2` buffers ≈ `64–68 ms` con `0` underruns) y compensación A/V (`-40` a `+40 ms`).
 - **VFS directo y extractor de firmware:** montaje directo sin descomprimir de `app0:` (`data.cpk`/`vita.cpk`), `savedata0:` (escritura asíncrona FIFO + respaldos `.zip` con protección zip-slip) y `addcont0:`; extractor puro en Java de `PSVUPDAT.PUP` (`SCEUF → os0 SPKG → FAT16 → SELF → ELF` con verificación `SHA-256`).
 - **Control Dual Ring `960×544` y mandos físicos:** lectura en tiempo real de `DanceProcess` (`st==11`, excluyendo pausa/replay) para alternar entre layout clásico y anillo exacto PS Vita (`6` dianas + `SCR`), editor HUD en vivo (`✎`) con coordenadas normalizadas y escala `65%–160%`, soporte amplio de mandos con filtro anti-OEM, remapeo de 12 botones, preset Nintendo `A↔B/X↔Y`, prompts dinámicos (`AUTO|PS|XBOX|SWITCH`) y navegación completa del launcher por mando.
 - **Telemetría, rendimiento y seguridad:** barra de métricas en tiempo real (FPS, frametime, CPU/GPU, RAM, temperatura, cola de audio/UR) en hilo daemon (`1 Hz`, `0` carga en `OFF`, transparencia `0–100%`, tamaño `PEQ/MED/GRA` y auto-evitación de botones `✎`/`✕`), `Root Kernel Boost [EXPERIMENTAL]` reversible (`su -c`), logs rotativos (`pp4d_perf.log`/`pp4d_perf.prev.log`, `pp4d_crash.log` Java+nativo, `pp4d_diagnostics.txt`) y actualizador GitHub con notas Markdown y verificación dual (`APK SHA-256` + certificado v2 RSA-4096).
+- **Mods `.zip` y trucos en RAM (`ModManager` / `mods.c` / `cheats.c`):** fusión FIFO de paquetes `.zip` en `cache/mods_merged.cpk` (`RECOMP_MOD_CPK` / `RECOMP_MOD_STRINGS`) sin alterar los archivos base del juego, soporte de 28 alertas embebidas (`@alert:00..27`) y trucos efímeros conmutables al vuelo + utilidades de `savedata/` con backup `.zip` automático.
 
 ---
 
@@ -99,6 +102,8 @@
 └── fw374/
     ├── libgxm_es4.suprx.elf
     └── libgpu_es4.suprx.elf
+# Opcional:
+# └── mods/   ← paquetes .zip de mods (sin modificar dumps originales)
 ```
 
 > **Tip firmware:** No necesitas extraer los `.suprx.elf` manualmente. Desde **ARCHIVOS** o el **Asistente de instalación** pulsa **`EXTRAER DESDE PSVUPDAT.PUP (AUTO)`** y selecciona tu `PSVUPDAT.PUP` / `PSP2UPDAT.PUP` retail (`3.60–3.74`; recomendada **FW 3.74 oficial**).

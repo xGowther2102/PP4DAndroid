@@ -348,6 +348,7 @@ static int frame_rate_60(void) {
 	int r60 = (env >= 0 ? env : settings_game_option("frame_rate") ? settings_int("frame_rate", 30) : 30) >= 60;
 	/* RECOMP_MOVIE_30=1: drop to 30 fps while a movie decodes so P4D anime cutscenes' event-script subtitles stay synced with voices */
 	static int movie30 = -1; if (movie30 < 0) { const char *e = getenv("RECOMP_MOVIE_30"); movie30 = e && *e && atoi(e) != 0; }
+	{ extern void p4d_cheats_tick(void); extern int p4d_cheats_should_drop_30(void); static uint64_t last_tk = ~0ull; if (frames != last_tk) { last_tk = frames; p4d_cheats_tick(); } if (r60 && p4d_cheats_should_drop_30()) return 0; }
 	if (r60 && movie30) { extern uint64_t video_last_picture_frame; if (video_last_picture_frame && frames < video_last_picture_frame + 15) return 0; }
 	return r60;
 }

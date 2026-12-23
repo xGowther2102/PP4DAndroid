@@ -23,6 +23,9 @@
 
 extern void window_set_vpad(uint32_t mask, uint8_t lx, uint8_t ly, uint8_t rx, uint8_t ry);
 extern int window_get_present_viewport(float out[8]);
+extern void p4d_cheats_init_from_env(void);
+extern void p4d_cheats_set_config(const void *cfg);
+extern int p4d_cheats_apply_save_action(int action);
 extern int p4d_trophy_poll_toast(int *out_id, int *out_grade, char *out_name, size_t name_cap,
                                  char *out_detail, size_t detail_cap, char *out_trp, size_t trp_cap);
 extern uint8_t *recomp_mem;
@@ -110,6 +113,23 @@ P4D_API void JNICALL Java_com_pp4dandroid_xgowther2102_P4dActivity_nativeSetVirt
 P4D_API jint JNICALL Java_com_pp4dandroid_xgowther2102_P4dActivity_nativeGetGameplayState(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return p4d_probe_dance_state();
+}
+
+P4D_API void JNICALL Java_com_pp4dandroid_xgowther2102_P4dActivity_nativeSetCheatConfig(
+    JNIEnv *env, jclass cls, jintArray arr) {
+    (void)cls;
+    if (!arr || (*env)->GetArrayLength(env, arr) < 11) return;
+    jint vals[11];
+    (*env)->GetIntArrayRegion(env, arr, 0, 11, vals);
+    int cfg[11];
+    for (int i = 0; i < 11; i++) cfg[i] = (int)vals[i];
+    p4d_cheats_set_config(cfg);
+}
+
+P4D_API jint JNICALL Java_com_pp4dandroid_xgowther2102_P4dActivity_nativeApplySaveCheat(
+    JNIEnv *env, jclass cls, jint action) {
+    (void)env; (void)cls;
+    return (jint)p4d_cheats_apply_save_action((int)action);
 }
 
 /* Fills outArr[0..7] = {srcU, srcV, srcW, srcH, dstU, dstV, dstW, dstH}; returns 1 if valid. */
@@ -485,6 +505,7 @@ P4D_API int SDL_main(int argc, char *argv[]) {
     const char *m30 = getenv("RECOMP_MOVIE_30");
     cfg.movie_30 = (m30 && *m30) ? (atoi(m30) != 0) : settings_int("movie_30", 1);
     LOGI("Config loaded: fps=%d movie_30=%d ini=%s", cfg.target_fps, cfg.movie_30, ini_path);
+    p4d_cheats_init_from_env();
     cfg.headless = 0;
     return p4d_run(&cfg);
 }

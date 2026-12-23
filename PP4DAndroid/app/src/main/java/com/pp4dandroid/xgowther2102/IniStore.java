@@ -68,6 +68,18 @@ public final class IniStore {
         map.put("upd_notify", "1");
         map.put("notif_prompt_shown", "0");
         map.put("root_kernel_boost", "0");
+        map.put("mods_enabled", "");
+        map.put("fix_menu_30", "0");
+        map.put("cheat_nofail", "0");
+        map.put("cheat_max_hype", "0");
+        map.put("cheat_fever", "0");
+        map.put("cheat_good_combo", "0");
+        map.put("cheat_all_perfect", "0");
+        map.put("cheat_timing", "0");
+        map.put("cheat_note_speed", "0");
+        map.put("cheat_note_vis", "0");
+        map.put("cheat_hide_game_hud", "0");
+        map.put("cheat_debug_menu", "0");
         map.put("theme", "midnight");
         map.put("lang", "auto");
         map.put("home_style", "split");
@@ -89,6 +101,7 @@ public final class IniStore {
         String updAuto = getStr("upd_autocheck", "1");
         String updNotif = getStr("upd_notify", "1");
         String notifShown = getStr("notif_prompt_shown", "0");
+        String modsEn = getStr("mods_enabled", "");
         map.clear();
         applyDefaults();
         map.put("lang", lang);
@@ -103,6 +116,7 @@ public final class IniStore {
         map.put("upd_autocheck", updAuto);
         map.put("upd_notify", updNotif);
         map.put("notif_prompt_shown", notifShown);
+        map.put("mods_enabled", modsEn);
         map.put("root_kernel_boost", "0");
         save();
     }
@@ -228,5 +242,33 @@ public final class IniStore {
         int hitch = getInt("hitch_log_ms", 45);
         if (hitch > 0) setEnv("RECOMP_HITCH_LOG", String.valueOf(hitch));
         else unsetEnv("RECOMP_HITCH_LOG");
+
+        setEnv("RECOMP_FIX_MENU_30", String.valueOf(getInt("fix_menu_30", 0)));
+        setEnv("RECOMP_CHEAT_NOFAIL", String.valueOf(getInt("cheat_nofail", 0)));
+        setEnv("RECOMP_CHEAT_MAX_HYPE", String.valueOf(getInt("cheat_max_hype", 0)));
+        setEnv("RECOMP_CHEAT_FEVER", String.valueOf(getInt("cheat_fever", 0)));
+        setEnv("RECOMP_CHEAT_GOOD_COMBO", String.valueOf(getInt("cheat_good_combo", 0)));
+        setEnv("RECOMP_CHEAT_ALL_PERFECT", String.valueOf(getInt("cheat_all_perfect", 0)));
+        setEnv("RECOMP_CHEAT_TIMING", String.valueOf(getInt("cheat_timing", 0)));
+        setEnv("RECOMP_CHEAT_NOTE_SPEED", String.valueOf(getInt("cheat_note_speed", 0)));
+        setEnv("RECOMP_CHEAT_NOTE_VIS", String.valueOf(getInt("cheat_note_vis", 0)));
+        setEnv("RECOMP_CHEAT_HIDE_HUD", String.valueOf(getInt("cheat_hide_game_hud", 0)));
+        setEnv("RECOMP_CHEAT_DEBUG_MENU", String.valueOf(getInt("cheat_debug_menu", 0)));
+    }
+
+    public int[] cheatConfigArray() {
+        return new int[] {
+            getInt("fix_menu_30", 0),
+            getInt("cheat_nofail", 0),
+            getInt("cheat_max_hype", 0),
+            getInt("cheat_fever", 0),
+            getInt("cheat_good_combo", 0),
+            getInt("cheat_all_perfect", 0),
+            getInt("cheat_timing", 0),
+            getInt("cheat_note_speed", 0),
+            getInt("cheat_note_vis", 0),
+            getInt("cheat_hide_game_hud", 0),
+            getInt("cheat_debug_menu", 0)
+        };
     }
 }

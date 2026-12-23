@@ -23,6 +23,8 @@ public final class InGameMenuOverlay extends FrameLayout {
         void onSyncAutoHide();
         void onPerfHudChanged();
         void onOpenLayoutEditor();
+        void onCheatsChanged();
+        void onApplySaveCheat(int action);
     }
 
     private static final int STATE_HIDDEN = 0;
@@ -33,6 +35,7 @@ public final class InGameMenuOverlay extends FrameLayout {
     private static final int QTAB_SETTINGS = 0;
     private static final int QTAB_PAD = 1;
     private static final int QTAB_PERF = 2;
+    private static final int QTAB_CHEATS = 3;
 
     private final IniStore ini;
     private final TouchOverlayView touchOverlay;
@@ -53,7 +56,7 @@ public final class InGameMenuOverlay extends FrameLayout {
     private TextView dockHudBtn;
     private TextView quickSideBtn;
     private TextView quickMetaTv;
-    private TextView[] quickTabBtns = new TextView[3];
+    private TextView[] quickTabBtns = new TextView[4];
     private FrameLayout quickBody;
     private TextView perfLogTv;
     private TextView exitCancelBtn;
@@ -385,13 +388,13 @@ public final class InGameMenuOverlay extends FrameLayout {
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tabsLp.topMargin = dp(3);
-        String[] tabNames = { t("AJUSTES", "SETTINGS"), t("MANDO", "PAD"), "PERF" };
-        for (int i = 0; i < 3; i++) {
+        String[] tabNames = { t("AJUSTES", "SETTINGS"), t("MANDO", "PAD"), "PERF", t("TRUCOS", "CHEATS") };
+        for (int i = 0; i < 4; i++) {
             final int ti = i;
             TextView tb = new TextView(ctx);
             tb.setText(tabNames[i]);
             tb.setGravity(Gravity.CENTER);
-            tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
             tb.setTypeface(PersonaTheme.fontBold(ctx));
             tb.setLetterSpacing(0.06f);
             tb.setPadding(dp(4), dp(5), dp(4), dp(5));
@@ -427,7 +430,7 @@ public final class InGameMenuOverlay extends FrameLayout {
 
     private void renderQuickTab() {
         Context ctx = getContext();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean act = (i == quickTab);
             quickTabBtns[i].setTextColor(act ? theme.accent : theme.textMuted);
             quickTabBtns[i].setBackground(act
@@ -445,8 +448,10 @@ public final class InGameMenuOverlay extends FrameLayout {
             buildQuickPadPane(col);
         } else if (quickTab == QTAB_SETTINGS) {
             buildQuickSettingsPane(col);
-        } else {
+        } else if (quickTab == QTAB_PERF) {
             buildQuickPerfPane(col);
+        } else {
+            buildQuickCheatsPane(col);
         }
 
         sv.addView(col);
@@ -1027,5 +1032,167 @@ public final class InGameMenuOverlay extends FrameLayout {
         FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
             mw, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(exitCard, mlp);
+    }
+
+    private void buildQuickCheatsPane(LinearLayout col) {
+        Context ctx = getContext();
+        addQuickToggleRow(col, t("AUTO-30 FPS MEN\u00DAS", "AUTO-30 FPS MENUS"), "fix_menu_30", 0);
+        addQuickToggleRow(col, "NO-FAIL", "cheat_nofail", 0);
+        addQuickToggleRow(col, t("HYPE AL M\u00C1XIMO", "MAX HYPE (FREEZE)"), "cheat_max_hype", 0);
+        addQuickToggleRow(col, t("FEVER GARANTIZADO", "GUARANTEED FEVER"), "cheat_fever", 0);
+        addQuickToggleRow(col, t("GOOD = COMBO", "GOOD KEEPS COMBO"), "cheat_good_combo", 0);
+        addQuickToggleRow(col, t("TODO PERFECT", "ALL PERFECT"), "cheat_all_perfect", 0);
+        addQuickToggleRow(col, t("OCULTAR HUD JUEGO", "HIDE GAME HUD"), "cheat_hide_game_hud", 0);
+        addQuickToggleRow(col, t("DEBUG MENU [EXP]", "DEBUG MENU [EXP]"), "cheat_debug_menu", 0);
+
+        addQuickChoiceRow(col, t("TIMING DE NOTAS", "NOTE TIMING"),
+            new String[] { "ORIG", "SIM", t("F\u00C1CIL", "EASY"), "STR" },
+            new String[] { "0", "1", "2", "3" }, "cheat_timing", "0");
+        addQuickChoiceRow(col, t("VEL. DE NOTAS", "NOTE SPEED"),
+            new String[] { "1.0x", "0.75", "1.25", "1.5x", "2.0x" },
+            new String[] { "0", "1", "2", "3", "4" }, "cheat_note_speed", "0");
+        addQuickChoiceRow(col, t("VISIBILIDAD NOTAS", "NOTE VISIBILITY"),
+            new String[] { "NORM", "HID", "SUD", "FADE" },
+            new String[] { "0", "1", "2", "3" }, "cheat_note_vis", "0");
+
+        TextView sHdr = new TextView(ctx);
+        sHdr.setText(t("PROGRESI\u00D3N (BACKUP AUTO)", "PROGRESSION (AUTO BACKUP)"));
+        sHdr.setTextColor(theme.warn);
+        sHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        sHdr.setTypeface(PersonaTheme.fontBold(ctx));
+        sHdr.setLetterSpacing(0.06f);
+        sHdr.setPadding(0, dp(8), 0, dp(4));
+        col.addView(sHdr);
+
+        LinearLayout sRow = new LinearLayout(ctx);
+        sRow.setOrientation(LinearLayout.HORIZONTAL);
+        final boolean[] armMoney = { false };
+        final TextView moneyBtn = theme.actionButton(ctx, "+1M P$", false);
+        moneyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        moneyBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        moneyBtn.setOnClickListener(v -> {
+            if (!armMoney[0]) {
+                armMoney[0] = true;
+                moneyBtn.setText(t("CONFIRMAR +1M", "CONFIRM +1M"));
+                UiSfxPlayer.play(ctx, UiSfxPlayer.Sfx.ALERT);
+                return;
+            }
+            armMoney[0] = false;
+            moneyBtn.setText("+1M P$");
+            UiSfxPlayer.play(ctx, UiSfxPlayer.Sfx.CONFIRM);
+            if (listener != null) listener.onApplySaveCheat(1);
+        });
+        sRow.addView(moneyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final boolean[] armUnlock = { false };
+        final TextView unlockBtn = theme.dangerButton(ctx, t("DESBLOQUEAR TODO", "UNLOCK ALL"), false);
+        unlockBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+        unlockBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        unlockBtn.setOnClickListener(v -> {
+            if (!armUnlock[0]) {
+                armUnlock[0] = true;
+                unlockBtn.setText(t("\u00BFCONFIRMAR?", "CONFIRM?"));
+                UiSfxPlayer.play(ctx, UiSfxPlayer.Sfx.ALERT);
+                return;
+            }
+            armUnlock[0] = false;
+            unlockBtn.setText(t("DESBLOQUEAR TODO", "UNLOCK ALL"));
+            UiSfxPlayer.play(ctx, UiSfxPlayer.Sfx.CONFIRM);
+            if (listener != null) listener.onApplySaveCheat(2);
+        });
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f);
+        uLp.leftMargin = dp(6);
+        sRow.addView(unlockBtn, uLp);
+        col.addView(sRow);
+
+        TextView note = new TextView(ctx);
+        note.setText(t(
+            "Toca 2 veces para confirmar. Se crea un backup .zip de save/ antes de modificar P$ o desbloqueos.",
+            "Tap twice to confirm. A .zip backup of save/ is created before modifying P$ or unlocks."));
+        note.setTextColor(theme.textMuted);
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.6f);
+        note.setTypeface(PersonaTheme.fontRegular(ctx));
+        note.setPadding(0, dp(4), 0, dp(2));
+        col.addView(note);
+    }
+
+    private void addQuickToggleRow(LinearLayout col, String label, final String key, int defVal) {
+        final Context ctx = getContext();
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(3);
+
+        TextView lbl = new TextView(ctx);
+        lbl.setText(label);
+        lbl.setTextColor(theme.ivory);
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+        lbl.setTypeface(PersonaTheme.fontBold(ctx));
+        row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final boolean[] on = { ini.getInt(key, defVal) != 0 };
+        final TextView btn = theme.actionButton(ctx, on[0] ? "ON" : "OFF", on[0]);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.0f);
+        btn.setPadding(dp(12), dp(4), dp(12), dp(4));
+        btn.setOnClickListener(v -> {
+            on[0] = !on[0];
+            ini.putInt(key, on[0] ? 1 : 0);
+            ini.save();
+            btn.setText(on[0] ? "ON" : "OFF");
+            btn.setTextColor(on[0] ? 0xFF0A0912 : theme.text);
+            btn.setBackground(theme.focusableButtonBg(ctx, on[0] ? theme.accent : theme.panelAlt, on[0] ? theme.accent : theme.border, theme.ivory, 1.5f));
+            UiSfxPlayer.play(ctx, on[0] ? UiSfxPlayer.Sfx.TOGGLE_ON : UiSfxPlayer.Sfx.TOGGLE_OFF);
+            if (listener != null) listener.onCheatsChanged();
+        });
+        row.addView(btn);
+        col.addView(row, rlp);
+    }
+
+    private void addQuickChoiceRow(LinearLayout col, String label, String[] labels, final String[] values, final String key, String defVal) {
+        final Context ctx = getContext();
+        TextView lbl = new TextView(ctx);
+        lbl.setText(label);
+        lbl.setTextColor(theme.textMuted);
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.0f);
+        lbl.setTypeface(PersonaTheme.fontBold(ctx));
+        lbl.setPadding(0, dp(5), 0, dp(2));
+        col.addView(lbl);
+
+        LinearLayout seg = new LinearLayout(ctx);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        String cur = ini.getStr(key, defVal);
+        final TextView[] btns = new TextView[values.length];
+        for (int i = 0; i < values.length; i++) {
+            final int idx = i;
+            boolean sel = cur.equals(values[i]);
+            TextView b = new TextView(ctx);
+            b.setText(labels[i]);
+            b.setGravity(Gravity.CENTER);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.8f);
+            b.setTypeface(PersonaTheme.fontBold(ctx));
+            b.setPadding(dp(2), dp(5), dp(2), dp(5));
+            b.setTextColor(sel ? 0xFF0A0912 : theme.text);
+            b.setBackground(theme.focusableButtonBg(ctx, sel ? theme.accent : theme.bg, sel ? theme.accent : theme.border, theme.ivory, 1.2f));
+            b.setClickable(true);
+            b.setFocusable(true);
+            b.setOnClickListener(v -> {
+                ini.put(key, values[idx]);
+                ini.save();
+                for (int j = 0; j < btns.length; j++) {
+                    boolean s = (j == idx);
+                    btns[j].setTextColor(s ? 0xFF0A0912 : theme.text);
+                    btns[j].setBackground(theme.focusableButtonBg(ctx, s ? theme.accent : theme.bg, s ? theme.accent : theme.border, theme.ivory, 1.2f));
+                }
+                UiSfxPlayer.play(ctx, UiSfxPlayer.Sfx.MOVE);
+                if (listener != null) listener.onCheatsChanged();
+            });
+            btns[i] = b;
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) blp.leftMargin = dp(3);
+            seg.addView(b, blp);
+        }
+        col.addView(seg);
     }
 }

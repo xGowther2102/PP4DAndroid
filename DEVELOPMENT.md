@@ -26,7 +26,7 @@ PP4DRECOMP/
 ├── LICENSE                            ← GNU GPL v3.0
 ├── .gitignore                         ← Excluye dumps, módulos generados, llaves y APKs
 ├── docs/screenshots/                  ← Capturas públicas del launcher y gameplay
-├── Engine/                            ← Motor nativo monocapa compartido
+├── Engine/                            ← Motor nativo recompilado compartido
 │   ├── include/                       ← Cabeceras base (p4d.h, rt.h)
 │   ├── loader/                        ← Cargador ELF/NIDs (p4d_loader.c, p4d_nidmap.h)
 │   ├── vfs/                           ← VFS directo app0:/savedata0:/addcont0: (p4d_vfs.c)
@@ -46,15 +46,15 @@ PP4DRECOMP/
             │   ├── CMakeLists.txt     ← Compila libp4d.so (-O2, -ffp-contract=off, compile_pool=2)
             │   ├── p4d_android_main.c ← Bridge SDL3/Android, JNI, ciclo de vida y logging
             │   └── third_party/sdl3/include/
-            └── java/com/pp4dandroid/xgowther2102/   ← 23 clases Java del launcher y runtime UI
+            └── java/com/pp4dandroid/xgowther2102/   ← 24 clases Java del launcher y runtime UI
 ```
 
-### Clases Java (`com.pp4dandroid.xgowther2102`, 23 archivos)
+### Clases Java (`com.pp4dandroid.xgowther2102`, 24 archivos)
 
 | Grupo | Clases |
 | :--- | :--- |
 | **Launcher y tema** | `LauncherActivity`, `PersonaTheme`, `RhythmEqualizerView`, `MenuBgmPlayer`, `UiSfxPlayer`, `MarkdownRenderer`, `GraphicsGlossary` |
-| **Asistente, dumps y logros** | `SetupWizardOverlay`, `DumpChecker`, `VitaPupExtractor`, `TrophyPackReader`, `IniStore` |
+| **Asistente, dumps, mods y logros** | `SetupWizardOverlay`, `DumpChecker`, `VitaPupExtractor`, `ModManager`, `TrophyPackReader`, `IniStore` |
 | **Juego, HUD y controles** | `P4dActivity`, `InGameMenuOverlay`, `TouchOverlayView`, `GamepadUtils`, `GamepadRemapper`, `PadPreviewView` |
 | **Rendimiento y diagnóstico** | `PerfHudMonitor`, `RootKernelBoost` |
 | **Actualizador OTA** | `UpdateChecker`, `UpdateNotifier`, `ApkFileProvider` |
@@ -134,13 +134,16 @@ Get-FileHash -Algorithm SHA256 .\app\build\outputs\apk\release\<tu-apk>.apk
   - `LauncherActivity` corre en el proceso principal (6 pestañas: `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, `SetupWizardOverlay`, `VitaPupExtractor`, `UpdateChecker`).
   - `P4dActivity` corre en el proceso dedicado `:game` (extiende `SDLActivity`, carga `libSDL3.so` + `libp4d.so`).
 - **Configuración y puente JNI:**
-  - `IniStore` y `p4d_android_main.c` comparten `/sdcard/PP4DAndroid/pp4d_android.ini`.
+  - `IniStore` y `p4d_android_main.c` comparten `/sdcard/PP4DAndroid/pp4d.ini`.
   - En vivo se consultan estado de `DanceProcess` (`st==11` para alternar el layout Dual Ring excluyendo pausa/replay), contadores de rendimiento para `PerfHudMonitor`, ajustes de render y salida limpia.
+  - **Mods y trucos nativos (`mods.{h,c}`, `cheats.{h,c}`):** `ModManager` fusiona paquetes `.zip` habilitados en `cache/mods_merged.cpk` y `cache/mods_strings.tsv` (`RECOMP_MOD_CPK` / `RECOMP_MOD_STRINGS`), aplicando overlay CPK sin tocar dumps y parcheando las 28 alertas embebidas (`@alert:00..27`); `P4dActivity` reenvía la configuración de trucos y acciones de guardado vía `nativeSetCheatConfig` / `nativeApplySaveCheat`.
 - **`RootKernelBoost` (EXPERIMENTAL):**
   - Desactivado por defecto y estrictamente opt-in vía `su -c`. Solo aplica ajustes temporales (`uclamp`, `schedutil`, `sconfig`, `kgsl min_freq`) durante el juego y restaura los valores originales en `onPause` / `exitToLauncher`.
 - **Mapa de datos y diagnóstico (`/sdcard/PP4DAndroid/`):**
   - `PCSE00764/` — Dump legal descifrado del juego (`eboot.bin`, `data/*.cpk`, `sce_sys/`).
   - `fw374/` — Módulos `libgxm_es4.suprx.elf` y `libgpu_es4.suprx.elf`.
+  - `mods/` — Paquetes `.zip` opcionales ordenados por prioridad FIFO (`mod.json`, `files/`, `strings_eboot.tsv`).
+  - `cache/mods_merged.cpk` y `cache/mods_strings.tsv` — Caché fusionada temporal regenerada al cambiar mods.
   - `savedata/` — Partidas y respaldos `.zip` (con validación anti zip-slip).
   - `shader_cache/recipes.txt` — Caché persistente de recetas de shaders Vulkan.
   - `pp4d_perf.log` / `pp4d_perf.prev.log` — Logs rotativos de rendimiento (tope `2 MB`).

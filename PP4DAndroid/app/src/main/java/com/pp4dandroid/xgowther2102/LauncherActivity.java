@@ -38,6 +38,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -62,11 +63,13 @@ public class LauncherActivity extends Activity {
     private static final int TAB_TROPHIES = 3;
     private static final int TAB_FILES = 4;
     private static final int TAB_INFO = 5;
+    private static final int REQ_IMPORT_MOD_ZIP = 4110;
 
     private IniStore ini;
     private PersonaTheme theme;
     private int currentTab = TAB_PLAY;
     private int settingsCat = 0;
+    private int filesCat = 0;
     private int infoCat = 0;
     private int insetL, insetT, insetR, insetB;
     private String lastPerfLog = "";
@@ -87,6 +90,8 @@ public class LauncherActivity extends Activity {
     private TextView[] trophyFilterChips = new TextView[4];
     private int trophyScrollY = 0;
     private ScrollView trophyScrollView;
+    private LinearLayout modsListCol;
+    private TextView modsCountTv;
     private LinearLayout toastPreviewView;
     private TextView statusPill;
     private TextView quickPlayBtn;
@@ -99,8 +104,10 @@ public class LauncherActivity extends Activity {
     private LinearLayout padRemapCol;
     private TextView padNinBtn;
     private TextView padPreviewInfoTv;
-    private TextView[] settingsRailViews = new TextView[5];
+    private TextView[] settingsRailViews = new TextView[6];
     private LinearLayout settingsDetailCol;
+    private TextView[] filesRailViews = new TextView[3];
+    private LinearLayout filesDetailCol;
     private TextView[] infoRailViews = new TextView[8];
     private LinearLayout infoDetailCol;
     private LinearLayout glossaryListCol;
@@ -432,12 +439,22 @@ public class LauncherActivity extends Activity {
             if (kc == KeyEvent.KEYCODE_BUTTON_L2 || kc == KeyEvent.KEYCODE_BUTTON_R2) {
                 int step = (kc == KeyEvent.KEYCODE_BUTTON_R2) ? 1 : -1;
                 if (currentTab == TAB_SETTINGS) {
-                    settingsCat = (settingsCat + step + 5) % 5;
+                    settingsCat = (settingsCat + step + 6) % 6;
                     settingsScrollY = 0;
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     updateSettingsRailStyles();
                     populateSettingsDetail();
+                    animateSubPaneEnter(settingsDetailCol);
                     if (settingsScrollView != null) settingsScrollView.scrollTo(0, 0);
+                    return true;
+                } else if (currentTab == TAB_FILES) {
+                    filesCat = (filesCat + step + 3) % 3;
+                    filesScrollY = 0;
+                    UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                    updateFilesRailStyles();
+                    populateFilesDetail();
+                    animateSubPaneEnter(filesDetailCol);
+                    if (filesScrollView != null) filesScrollView.scrollTo(0, 0);
                     return true;
                 } else if (currentTab == TAB_INFO) {
                     infoCat = (infoCat + step + 8) % 8;
@@ -445,6 +462,7 @@ public class LauncherActivity extends Activity {
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     updateInfoRailStyles();
                     populateInfoDetail();
+                    animateSubPaneEnter(infoDetailCol);
                     if (infoScrollView != null) infoScrollView.scrollTo(0, 0);
                     return true;
                 } else if (currentTab == TAB_TROPHIES) {
@@ -452,6 +470,7 @@ public class LauncherActivity extends Activity {
                     trophyScrollY = 0;
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     refreshTrophyListInPlace();
+                    animateSubPaneEnter(trophyListCol);
                     if (trophyScrollView != null) trophyScrollView.scrollTo(0, 0);
                     return true;
                 }
@@ -735,16 +754,53 @@ public class LauncherActivity extends Activity {
         selectTab(currentTab);
     }
 
+    private int modalSeq = 0;
+    private static final DecelerateInterpolator UI_DECEL = new DecelerateInterpolator(1.7f);
+
+    private void animateTabEnter(View v, int dir) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setTranslationX(dir >= 0 ? dp(22) : -dp(22));
+        v.animate().alpha(1f).translationX(0f).setDuration(200L).setInterpolator(UI_DECEL).start();
+    }
+
+    private void animateSubPaneEnter(View v) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setTranslationY(dp(12));
+        v.animate().alpha(1f).translationY(0f).setDuration(170L).setInterpolator(UI_DECEL).start();
+    }
+
     private void closeModal() {
         remapCaptureGameKey = 0;
-        if (modalOverlay != null) {
+        if (modalOverlay == null) return;
+        final int seq = ++modalSeq;
+        if (modalOverlay.getVisibility() != View.VISIBLE) {
             modalOverlay.removeAllViews();
-            modalOverlay.setVisibility(View.GONE);
+            return;
         }
+        modalOverlay.animate().cancel();
+        if (modalOverlay.getChildCount() > 0) {
+            View child = modalOverlay.getChildAt(0);
+            child.animate().cancel();
+            child.animate().scaleX(0.96f).scaleY(0.96f).translationY(dp(10))
+                .setDuration(140L).setInterpolator(UI_DECEL).start();
+        }
+        modalOverlay.animate().alpha(0f).setDuration(140L).setInterpolator(UI_DECEL)
+            .withEndAction(() -> {
+                if (modalSeq != seq || modalOverlay == null) return;
+                modalOverlay.removeAllViews();
+                modalOverlay.setVisibility(View.GONE);
+                modalOverlay.setAlpha(1f);
+            }).start();
     }
 
     private void showModalCard(LinearLayout card, int maxWidthDp) {
         if (modalOverlay == null) return;
+        modalSeq++;
+        modalOverlay.animate().cancel();
         modalOverlay.removeAllViews();
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int mw = Math.min(dp(maxWidthDp), Math.round(dm.widthPixels * 0.88f));
@@ -754,8 +810,16 @@ public class LauncherActivity extends Activity {
         lp.bottomMargin = dp(12);
         card.setClickable(true);
         modalOverlay.addView(card, lp);
+        modalOverlay.setAlpha(0f);
         modalOverlay.setVisibility(View.VISIBLE);
         modalOverlay.bringToFront();
+        modalOverlay.animate().alpha(1f).setDuration(160L).setInterpolator(UI_DECEL).start();
+        card.setAlpha(0f);
+        card.setScaleX(0.94f);
+        card.setScaleY(0.94f);
+        card.setTranslationY(dp(14));
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(200L).setInterpolator(UI_DECEL).start();
         card.post(() -> focusFirstIn(card));
     }
 
@@ -781,6 +845,21 @@ public class LauncherActivity extends Activity {
         final Uri uri = data.getData();
         if (requestCode == SetupWizardOverlay.REQ_IMPORT_PUP) {
             startPupExtraction(uri);
+            return;
+        }
+        if (requestCode == REQ_IMPORT_MOD_ZIP) {
+            new Thread(() -> {
+                final String imported = ModManager.importModZip(LauncherActivity.this, uri, ini);
+                runOnUiThread(() -> {
+                    UiSfxPlayer.play(LauncherActivity.this, imported != null ? UiSfxPlayer.Sfx.CONFIRM : UiSfxPlayer.Sfx.ALERT);
+                    Toast.makeText(LauncherActivity.this,
+                        imported != null
+                            ? (t("Mod importado y activado: ", "Mod imported & enabled: ") + imported)
+                            : t("Error: archivo .zip inv\u00E1lido o inseguro", "Error: invalid or unsafe .zip"),
+                        Toast.LENGTH_LONG).show();
+                    if (currentTab == TAB_FILES && filesCat == 1) refreshModsCardInPlace();
+                });
+            }).start();
             return;
         }
         String relTarget;
@@ -830,7 +909,8 @@ public class LauncherActivity extends Activity {
 
     private void selectTab(int tab) {
         saveActiveScroll();
-        boolean changedTab = (currentTab != tab);
+        int prevTab = currentTab;
+        boolean changedTab = (prevTab != tab);
         if (changedTab) UiSfxPlayer.play(this, UiSfxPlayer.Sfx.TAB);
         currentTab = tab;
         applyContentPadding();
@@ -847,14 +927,19 @@ public class LauncherActivity extends Activity {
             tabViews[TAB_INFO].setText("INFO");
         }
         contentFrame.removeAllViews();
+        View tabView;
         switch (tab) {
-            case TAB_PLAY:     contentFrame.addView(buildPlayTab()); break;
-            case TAB_SETTINGS: contentFrame.addView(buildSettingsTab()); break;
-            case TAB_PAD:      contentFrame.addView(buildPadTab()); break;
-            case TAB_TROPHIES: contentFrame.addView(buildTrophiesTab()); break;
-            case TAB_FILES:    contentFrame.addView(buildFilesTab()); break;
-            case TAB_INFO:     contentFrame.addView(buildInfoTab()); break;
-            default:           contentFrame.addView(buildPlayTab()); break;
+            case TAB_PLAY:     tabView = buildPlayTab(); break;
+            case TAB_SETTINGS: tabView = buildSettingsTab(); break;
+            case TAB_PAD:      tabView = buildPadTab(); break;
+            case TAB_TROPHIES: tabView = buildTrophiesTab(); break;
+            case TAB_FILES:    tabView = buildFilesTab(); break;
+            case TAB_INFO:     tabView = buildInfoTab(); break;
+            default:           tabView = buildPlayTab(); break;
+        }
+        contentFrame.addView(tabView);
+        if (changedTab) {
+            animateTabEnter(tabView, tab >= prevTab ? 1 : -1);
         }
         contentFrame.post(() -> {
             if (modalOverlay != null && modalOverlay.getVisibility() == View.VISIBLE) return;
@@ -885,6 +970,7 @@ public class LauncherActivity extends Activity {
         intent.putExtra("touch_opacity", ini.getInt("touch_opacity", 75));
         intent.putExtra("debug_hud", ini.getInt("debug_hud", 1) != 0);
         startActivity(intent);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     private void requestStoragePermission() {
@@ -1310,6 +1396,7 @@ public class LauncherActivity extends Activity {
             t("RENDIMIENTO", "PERFORMANCE"),
             "AUDIO",
             t("M\u00C9TRICAS", "METRICS"),
+            t("TRUCOS", "CHEATS"),
             t("SISTEMA", "SYSTEM")
         };
         LinearLayout root = new LinearLayout(this);
@@ -1336,6 +1423,7 @@ public class LauncherActivity extends Activity {
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     updateSettingsRailStyles();
                     populateSettingsDetail();
+                    animateSubPaneEnter(settingsDetailCol);
                     if (settingsScrollView != null) settingsScrollView.scrollTo(0, 0);
                 }
             });
@@ -1381,68 +1469,68 @@ public class LauncherActivity extends Activity {
             addGlossaryBar(detail, 1);
             detail.addView(theme.sectionHeader(this, t("RESOLUCI\u00D3N Y ESCALA", "RESOLUTION & SCALE")));
             addChoiceRow(detail, t("Escala de renderizado", "Render Scale"),
-                t("1x = nativo 960\u00D7544 (m\u00E1s FPS). 2x = 1920\u00D71088 (m\u00E1s n\u00EDtido, mayor carga GPU).",
-                  "1x = native 960\u00D7544 (peak FPS). 2x = 1920\u00D71088 (sharper, heavier GPU load)."),
+                t("Define la nitidez del juego. 1x (960\u00D7544 original) da los mejores FPS; 2x (1920\u00D71088) se ve m\u00E1s fino pero pide m\u00E1s GPU.",
+                  "Controls sharpness. 1x (native 960\u00D7544) gives best FPS; 2x (1920\u00D71088) looks sharper with heavier GPU load."),
                 new String[] { "1x", "2x" }, new String[] { "1", "2" }, "render_scale", "1", null);
             addChoiceRow(detail, t("Relaci\u00F3n de aspecto", "Aspect Ratio"),
-                t("FIT respeta 16:9 exacto para Dual Ring. STRETCH estira; FILL recorta bordes.",
-                  "FIT keeps exact 16:9 for Dual Ring. STRETCH widens; FILL crops edges."),
+                t("C\u00F3mo se ajusta la imagen a tu pantalla. Usa FIT (16:9 exacto) para Dual Ring; STRETCH estira; FILL recorta bordes.",
+                  "How the image fits your screen. Use FIT (true 16:9) for Dual Ring; STRETCH widens; FILL crops edges."),
                 new String[] { "FIT", "STRETCH", "FILL" }, new String[] { "fit", "stretch", "fill" }, "aspect", "fit", null);
             detail.addView(theme.sectionHeader(this, t("POST-PROCESADO Y TEXTURAS", "POST-PROCESSING & TEXTURES")));
             addChoiceRow(detail, "FXAA 3.11",
-                t("Suavizado de bordes por shader. OFF recomendado en Android para mantener 60 FPS.",
-                  "Shader antialiasing. OFF recommended on Android for steady 60 FPS."),
+                t("Suaviza bordes dentados. D\u00E9jalo en OFF para mantener 60 FPS; act\u00EDvalo solo si te sobra potencia.",
+                  "Smooths jagged edges. Keep OFF for steady 60 FPS; enable only with extra GPU headroom."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "post_aa", "0", null);
             addChoiceRow(detail, "CAS Sharpen",
-                t("Realce de nitidez final. Aumenta carga de fill-rate; OFF por defecto.",
-                  "Contrast-adaptive sharpening. Adds fill-rate cost; OFF by default."),
+                t("Aumenta la nitidez de la imagen final. OFF por defecto para no cargar la GPU.",
+                  "Adds final contrast sharpening. OFF by default to avoid extra GPU cost."),
                 new String[] { "OFF", "0.25", "0.50", "0.75" }, new String[] { "0.0", "0.25", "0.50", "0.75" }, "sharpen", "0.0", null);
             addChoiceRow(detail, t("Filtrado anisotr\u00F3pico", "Anisotropy"),
-                t("Mejora textura del suelo en \u00E1ngulo. 4x es el punto dulce en GPUs m\u00F3viles.",
-                  "Sharpens angled floor textures. 4x is the mobile sweet spot."),
+                t("Evita que suelos y escenarios se vean borrosos de lejos. 4x es el equilibrio ideal en celular.",
+                  "Keeps floors and stages sharp at angles. 4x is the ideal mobile balance."),
                 new String[] { "1x", "4x", "8x", "16x" }, new String[] { "1", "4", "8", "16" }, "anisotropy", "4", null);
             addChoiceRow(detail, "FB Fetch Blit (Vulkan)",
-                t("Resoluci\u00F3n de blending GXM. COPY evita errores y es m\u00E1s r\u00E1pido en Adreno.",
-                  "GXM blending resolve path. COPY avoids glitches and runs faster on Adreno."),
+                t("Forma en que se mezclan efectos de luz en Vulkan. Deja COPY (recomendado en Adreno); prueba BLIT si ves fallos visuales.",
+                  "How Vulkan resolves lighting/blend effects. Keep COPY (best on Adreno); try BLIT if you see glitches."),
                 new String[] { "COPY", "BLIT" }, new String[] { "0", "1" }, "gpu_fetch_blit", "0", null);
             addChoiceRow(detail, t("Decodificar BC en CPU", "CPU BC Fallback"),
-                t("Solo ON si tu GPU no soporta BC1/BC2/BC3 nativo (algunas Mali antiguas).",
-                  "Enable ON only if your GPU lacks hardware BC1/BC2/BC3 support."),
+                t("Compatibilidad para GPUs viejas. Activa ON solo si ves texturas negras o rotas (en Adreno deja OFF).",
+                  "Compatibility mode for older GPUs. Turn ON only if textures look black or garbled (keep OFF on Adreno)."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "gpu_no_bc", "0", null);
         } else if (settingsCat == 1) {
             addGlossaryBar(detail, 2);
             detail.addView(theme.sectionHeader(this, t("VELOCIDAD Y PRESENTACI\u00D3N", "FRAMERATE & PRESENTATION")));
             addChoiceRow(detail, t("FPS objetivo", "Target FPS"),
-                t("PS Vita usa 30 FPS. 60 FPS duplica fluidez; usa 30 FPS para ahorrar bater\u00EDa/calor.",
-                  "PS Vita runs at 30 FPS. 60 FPS doubles smoothness; 30 FPS saves battery/heat."),
+                t("Fluidez m\u00E1xima (original: 30 FPS). Usa 60 para mayor suavidad; baja a 30 para ahorrar bater\u00EDa y calor.",
+                  "Maximum smoothness (PS Vita original: 30 FPS). Pick 60 for smoother play; 30 saves heat and battery."),
                 new String[] { "30", "60" }, new String[] { "30", "60" }, "frame_rate", "60", null);
             addChoiceRow(detail, t("Auto 30 FPS en FMVs", "Auto FMV 30 FPS"),
-                t("Baja a 30 FPS en videos H.264 para mantener sincron\u00EDa exacta de audio.",
-                  "Drops to 30 FPS during H.264 cutscenes for exact A/V sync."),
+                t("Baja a 30 FPS solo durante videos H.264 para que el audio coincida exacto. D\u00E9jalo en ON.",
+                  "Drops to 30 FPS only during H.264 cutscenes for exact audio sync. Keep ON."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "movie_30", "1", null);
             addChoiceRow(detail, "Frames in Flight",
-                t("Cola CPU\u2192GPU. 1 = m\u00EDnima latencia; 2 = equilibrio; 3 = m\u00E1s suave con algo m\u00E1s de lag.",
-                  "CPU\u2192GPU queue depth. 1 = lowest lag; 2 = balanced; 3 = smoother throughput."),
+                t("Cu\u00E1ntos fotogramas prepara el CPU antes de mostrarlos. 2 = ideal; 1 = respuesta r\u00E1pida; 3 = menos tirones.",
+                  "How many frames the CPU prepares ahead. 2 = balanced; 1 = lowest lag; 3 = smoother throughput."),
                 new String[] { "1", "2", "3" }, new String[] { "1", "2", "3" }, "frames_in_flight", "2", null);
             addChoiceRow(detail, "Present Mode",
-                t("MAILBOX = baja latencia sin tearing. FIFO = V-Sync estricto. IMMEDIATE = posible tearing.",
-                  "MAILBOX = low-lag no tearing. FIFO = strict V-Sync. IMMEDIATE = may tear."),
+                t("MAILBOX = fluido sin cortes (recomendado). FIFO = V-Sync estable. IMMEDIATE = m\u00E1s r\u00E1pido pero puede cortar la imagen.",
+                  "MAILBOX = smooth no tearing (recommended). FIFO = strict V-Sync. IMMEDIATE = fastest, may tear."),
                 new String[] { "MAILBOX", "FIFO", "IMMEDIATE" },
                 new String[] { "mailbox", "fifo", "immediate" }, "present_mode", "mailbox", null);
             addChoiceRow(detail, t("Compilaci\u00F3n async shaders", "Async Shader Build"),
-                t("Compila shaders SPIR-V en segundo plano para evitar tirones en escenas 3D.",
-                  "Compiles SPIR-V shaders on background threads to prevent 3D hitches."),
+                t("Prepara efectos visuales en segundo plano y los guarda en cach\u00E9 (SPIR-V) para evitar tirones. Recomendado: ON.",
+                  "Builds visual effects in the background and caches them (SPIR-V) to prevent stutters. Recommended: ON."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "gpu_async", "1", null);
             detail.addView(noteText(t(
-                "Nota: FXAA y Sharpen vienen desactivados por defecto en Android para maximizar FPS y estabilidad en 3D.",
-                "Note: FXAA and Sharpen default to OFF on Android to maximize 3D FPS and stability.")));
+                "Tip: Para jugar estable, empieza con 1x, 60 FPS, MAILBOX, Frames=2 y FXAA/Sharpen en OFF.",
+                "Tip: For stable play, start with 1x, 60 FPS, MAILBOX, Frames=2, and FXAA/Sharpen OFF.")));
 
             detail.addView(theme.sectionHeader(this, t("KERNEL BOOST CON ROOT [EXPERIMENTAL]", "ROOT KERNEL BOOST [EXPERIMENTAL]")));
             LinearLayout rootCard = filesCard(theme.warn);
             TextView expWarn = new TextView(this);
             expWarn.setText(t(
-                "EXPERIMENTAL \u00B7 Requiere root (su). Solo mientras el juego est\u00E1 en primer plano ajusta uclamp/schedtune, schedutil (cpu4/cpu7), thermal_message/sconfig (0\u21929) y min_freq GPU Adreno (490 MHz si existe). Restaura autom\u00E1ticamente todos los valores originales al pausar o salir.",
-                "EXPERIMENTAL \u00B7 Requires root (su). Only while the game is in foreground tunes uclamp/schedtune, schedutil (cpu4/cpu7), thermal_message/sconfig (0\u21929) and Adreno GPU min_freq (490 MHz if available). Automatically restores every original value on pause or exit."));
+                "EXPERIMENTAL \u00B7 Solo para celulares con root (su). Mientras juegas ajusta temporalmente l\u00EDmites t\u00E9rmicos y frecuencias de CPU/GPU Adreno para sostener FPS. Al pausar o salir restaura autom\u00E1ticamente todos los valores originales.",
+                "EXPERIMENTAL \u00B7 Rooted devices only (su). Temporarily raises thermal limits and CPU/Adreno GPU clocks while playing to sustain FPS. Automatically restores every original value on pause or exit."));
             expWarn.setTextColor(theme.warn);
             expWarn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
             expWarn.setTypeface(PersonaTheme.fontMedium(this));
@@ -1450,8 +1538,8 @@ public class LauncherActivity extends Activity {
             rootCard.addView(expWarn);
 
             addChoiceRow(rootCard, t("Root Kernel Boost (EXPERIMENTAL)", "Root Kernel Boost (EXPERIMENTAL)"),
-                t("Apagado por defecto. Puede aumentar temperatura/consumo; act\u00EDvalo solo si deseas probarlo.",
-                  "OFF by default. May increase heat/power draw; enable only to test."),
+                t("Apagado por defecto. Act\u00EDvalo solo si tienes root y quieres probar m\u00E1s estabilidad (puede calentar m\u00E1s el equipo).",
+                  "OFF by default. Enable only if rooted and testing extra stability (may increase heat)."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "root_kernel_boost", "0", null);
 
             LinearLayout rRow = new LinearLayout(this);
@@ -1493,25 +1581,25 @@ public class LauncherActivity extends Activity {
             addGlossaryBar(detail, 4);
             detail.addView(theme.sectionHeader(this, t("AUDIO Y SINCRONIZACI\u00D3N", "AUDIO & SYNC")));
             addChoiceRow(detail, t("Volumen maestro", "Master Volume"),
-                t("Nivel general de salida de audio del juego (no afecta la m\u00FAsica del launcher).",
-                  "Master game audio output level (does not affect launcher BGM)."),
+                t("Controla el volumen general dentro del juego (no cambia la m\u00FAsica del launcher).",
+                  "Sets overall in-game volume (does not change launcher music)."),
                 new String[] { "0%", "50%", "75%", "100%" },
                 new String[] { "0.0", "0.50", "0.75", "1.0" }, "volume", "1.0", null);
             addChoiceRow(detail, t("Cola de buffers (AAudio)", "Audio Queue Buffers"),
-                t("2 buffers dan ~66 ms y 0 cortes. Sube a 3\u20134 si notas chisporroteo.",
-                  "2 buffers give ~66 ms and 0 underruns. Raise to 3\u20134 if audio crackles."),
+                t("Colch\u00F3n de audio antes de sonar. Deja 2 (~66 ms, 0 cortes); sube a 3\u20134 si el sonido se corta o truena.",
+                  "Audio safety buffer. Keep 2 (~66 ms, 0 dropouts); raise to 3\u20134 if sound crackles."),
                 new String[] { "1", "2", "3", "4" }, new String[] { "1", "2", "3", "4" }, "audio_buffers", "2", null);
             addChoiceRow(detail, t("Ajuste A/V (ms)", "A/V Sync Trim (ms)"),
-                t("Compensa retraso de audio (p. ej. auriculares Bluetooth) respecto a las notas.",
-                  "Offsets audio delay (e.g. Bluetooth earbuds) relative to rhythm notes."),
+                t("Corrige desfase entre m\u00FAsica y notas (muy \u00FAtil con aud\u00EDfonos Bluetooth). 0 = sin cambio.",
+                  "Fixes audio-vs-note delay (especially on Bluetooth earbuds). 0 = default."),
                 new String[] { "-40", "-20", "0", "+20", "+40" },
                 new String[] { "-40", "-20", "0", "20", "40" }, "audio_sync_trim_ms", "0", null);
         } else if (settingsCat == 3) {
             addGlossaryBar(detail, 2);
             detail.addView(theme.sectionHeader(this, t("M\u00C9TRICAS EN PANTALLA (ESTILO PDG3)", "ON-SCREEN METRICS (PDG3 STYLE)")));
             addChoiceRow(detail, t("Estilo", "Style"),
-                t("OFF oculta la barra. FPS muestra solo cuadros/s; COMP y FULL a\u00F1aden CPU, GPU, RAM, \u00B0C y Audio/UR.",
-                  "OFF hides the bar. FPS shows framerate only; COMP and FULL add CPU, GPU, RAM, \u00B0C and Audio/UR."),
+                t("Elige cu\u00E1nta info mostrar arriba durante el juego. OFF = oculta (0 carga); FPS = solo cuadros/s; COMP/FULL a\u00F1aden CPU, GPU, RAM, \u00B0C y Audio.",
+                  "Pick how much live info shows while playing. OFF = hidden (0 overhead); FPS = framerate only; COMP/FULL add CPU, GPU, RAM, \u00B0C & Audio."),
                 new String[] { "OFF", "FPS", "COMP", "FULL" },
                 new String[] { "off", "fps", "compact", "detailed" }, "perf_hud_style", "compact",
                 () -> {
@@ -1520,13 +1608,13 @@ public class LauncherActivity extends Activity {
                     ini.save();
                 });
             addChoiceRow(detail, t("Posici\u00F3n", "Position"),
-                t("Los botones del HUD (\u270E/\u2715) se mueven autom\u00E1ticamente para no tapar la barra.",
-                  "HUD buttons (\u270E/\u2715) shift automatically around the metrics bar."),
+                t("D\u00F3nde colocar la barra de m\u00E9tricas. Los botones \u270E/\u2715 se apartan solos para no taparla.",
+                  "Where to place the metrics bar. The \u270E/\u2715 HUD buttons shift automatically to avoid overlap."),
                 new String[] { t("IZQ", "LEFT"), t("CENTRO", "CENTER"), t("DER", "RIGHT") },
                 new String[] { "0", "1", "2" }, "perf_hud_pos", "0", null);
             addChoiceRow(detail, t("Tama\u00F1o de texto", "Text Size"),
-                t("Ajusta el tama\u00F1o de la barra de m\u00E9tricas en gameplay.",
-                  "Adjusts metrics bar font size in gameplay."),
+                t("Hace la barra m\u00E1s peque\u00F1a o m\u00E1s f\u00E1cil de leer seg\u00FAn tu pantalla.",
+                  "Makes the metrics bar more compact or easier to read."),
                 new String[] { t("PEQ", "SMALL"), "MED", t("GRA", "LARGE") },
                 new String[] { "0", "1", "2" }, "perf_hud_size", "1", null);
 
@@ -1587,32 +1675,96 @@ public class LauncherActivity extends Activity {
 
             detail.addView(theme.sectionHeader(this, t("ELEMENTOS VISIBLES", "VISIBLE ELEMENTS")));
             addChoiceRow(detail, "Frametime (ms)",
-                t("Tiempo exacto por fotograma en milisegundos.", "Frame duration in milliseconds."),
+                t("Muestra cu\u00E1nto tarda cada cuadro en dibujarse (16.6 ms = 60 FPS; 33.3 ms = 30 FPS).",
+                  "Time spent per frame (16.6 ms = 60 FPS; 33.3 ms = 30 FPS)."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "perf_show_frametime", "1", null);
             addChoiceRow(detail, "CPU (MHz / %)",
-                t("Frecuencia pico y uso porcentual de CPU.", "Peak CPU frequency and process usage %."),
+                t("Velocidad y uso del procesador mientras juegas.",
+                  "Processor clock speed and usage % while playing."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "perf_show_cpu", "1", null);
             addChoiceRow(detail, "GPU (MHz / %)",
-                t("Frecuencia y carga de GPU (Adreno/Mali).", "GPU clock and utilization % (Adreno/Mali)."),
+                t("Velocidad y carga del chip gr\u00E1fico (Adreno/Mali).",
+                  "Graphics chip clock and load % (Adreno/Mali)."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "perf_show_gpu", "1", null);
             addChoiceRow(detail, "RAM (App / Sistema)",
-                t("Memoria RSS del juego y RAM total del equipo.", "Game RSS memory and total system RAM."),
+                t("Cu\u00E1nta memoria usa el juego frente al total de tu equipo.",
+                  "How much memory the game uses vs. total device RAM."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "perf_show_ram", "1", null);
             addChoiceRow(detail, t("Temperatura (\u00B0C)", "Temperature (\u00B0C)"),
-                t("Temperatura del dispositivo con alerta \u00E1mbar/roja.", "Device temperature with amber/red warning."),
+                t("Calor del dispositivo con color de alerta si se calienta de m\u00E1s.",
+                  "Device temperature with amber/red warning when running hot."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "perf_show_temp", "1", null);
             addChoiceRow(detail, "Audio (Cola ms / UR)",
-                t("Buffer de audio AAudio en cola y cortes (underruns).", "Queued AAudio buffer ms and underrun count."),
+                t("Retraso del buffer de audio y cortes (UR debe mantenerse en 0).",
+                  "Audio buffer delay and dropouts (UR should stay at 0)."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "perf_show_audio", "1", null);
+        } else if (settingsCat == 4) {
+            addGlossaryBar(detail, 5);
+            detail.addView(theme.sectionHeader(this, t("TRUCOS Y PARCHES EN VIVO", "CHEATS & LIVE PATCHES")));
+            detail.addView(noteText(t(
+                "Son temporales (en RAM): no modifican tus archivos ni tu partida guardada. Tambi\u00E9n puedes prenderlos o apagarlos en plena canci\u00F3n desde Quick Menu \u2192 TRUCOS.",
+                "These run in memory only and never alter your game files or saves. You can also toggle them mid-song from Quick Menu \u2192 CHEATS.")));
+            addChoiceRow(detail, t("Auto-30 FPS en Men\u00FAs", "Auto-30 FPS in Menus"),
+                t("Recomendado: ON. Mantiene 60 FPS en baile 3D y baja a 30 en men\u00FAs/resultados para que no se aceleren al doble.",
+                  "Recommended: ON. Keeps 60 FPS in 3D songs and uses 30 FPS in menus/results to avoid 2x menu speed."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "fix_menu_30", "0", null);
+            addChoiceRow(detail, "No-Fail",
+                t("Evita perder la canci\u00F3n aunque falles muchas notas o el p\u00FAblico baje al m\u00EDnimo.",
+                  "Stops songs from failing even if you miss notes or Hype hits minimum."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_nofail", "0", null);
+            addChoiceRow(detail, t("Hype al M\u00E1ximo (Freeze)", "Max Hype (Freeze)"),
+                t("Mantiene la barra del p\u00FAblico siempre llena para asegurar superar la etapa.",
+                  "Keeps the Audience/Hype bar full to guarantee a clear."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_max_hype", "0", null);
+            addChoiceRow(detail, t("Fever Garantizado", "Guaranteed Fever"),
+                t("Mantiene activos los 3 anillos de Fever para activar el modo Fever con facilidad y sumar m\u00E1s Hype.",
+                  "Keeps all 3 Fever rings active so Fever triggers easily and boosts Hype."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_fever", "0", null);
+            addChoiceRow(detail, t("Good mantiene Combo", "Good Keeps Combo"),
+                t("Las notas GOOD ya no rompen tu racha de combo (ideal para jugar c\u00F3modo en pantalla t\u00E1ctil).",
+                  "GOOD notes no longer break your combo (great for relaxed touch play)."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_good_combo", "0", null);
+            addChoiceRow(detail, t("Todo Perfect (No-Miss)", "All Perfect (No-Miss)"),
+                t("Convierte cada golpe (e incluso fallos) en PERFECT antes de sumar puntaje y combo.",
+                  "Turns every hit (and miss) into PERFECT before scoring and combo count."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_all_perfect", "0", null);
+            addChoiceRow(detail, t("Timing de Notas", "Note Timing"),
+                t("Cambia qu\u00E9 tan estricto es el margen de tiempo: Sim\u00E9trico (\u00B166ms), F\u00E1cil (+50% m\u00E1s amplio) o Estricto (-25%).",
+                  "Adjusts hit window timing: Symmetric (\u00B166ms), Easy (+50% wider) or Strict (-25% tighter)."),
+                new String[] { "ORIG", t("SIM\u00C9TRICO", "SYMMETRIC"), t("F\u00C1CIL +50%", "EASY +50%"), t("ESTRICTO", "STRICT") },
+                new String[] { "0", "1", "2", "3" }, "cheat_timing", "0", null);
+            addChoiceRow(detail, t("Velocidad de Notas", "Note Speed"),
+                t("Acelera o frena qu\u00E9 tan r\u00E1pido viajan las notas sin desfasar la m\u00FAsica ni el timing.",
+                  "Speeds up or slows down approaching notes without shifting audio or timing."),
+                new String[] { "1.0x", "0.75x", "1.25x", "1.50x", "2.00x" },
+                new String[] { "0", "1", "2", "3", "4" }, "cheat_note_speed", "0", null);
+            addChoiceRow(detail, t("Visibilidad de Notas", "Note Visibility"),
+                t("Retos visuales opcionales: las notas se ocultan (HIDDEN), aparecen tarde (SUDDEN) o se desvanecen (FADE).",
+                  "Optional visual challenges: hide early (HIDDEN), pop in late (SUDDEN), or fade out (FADE)."),
+                new String[] { "NORMAL", "HIDDEN", "SUDDEN", "FADE" },
+                new String[] { "0", "1", "2", "3" }, "cheat_note_vis", "0", null);
+            addChoiceRow(detail, t("Ocultar HUD del Juego", "Hide Game HUD"),
+                t("Esconde los marcadores nativos del juego en canciones para tomar capturas limpias.",
+                  "Hides built-in game counters during songs for clean screenshots."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_hide_game_hud", "0", null);
+
+            detail.addView(theme.sectionHeader(this, t("EXPERIMENTAL Y PROGRESI\u00D3N", "EXPERIMENTAL & PROGRESSION")));
+            addChoiceRow(detail, t("Men\u00FA Debug Oculto [EXP]", "Hidden Debug Menu [EXP]"),
+                t("Activa el men\u00FA interno original de pruebas del juego. D\u00E9jalo en OFF salvo que quieras curiosear o depurar.",
+                  "Enables the game's original hidden test menu. Keep OFF unless exploring or debugging."),
+                new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "cheat_debug_menu", "0", null);
+            detail.addView(noteText(t(
+                "C\u00F3mo usar extras de guardado: estando en el men\u00FA del juego abre Quick Menu \u2192 TRUCOS para sumar +1M P$ o Desbloquear Todo (canciones, All Night, trajes, accesorios y personajes). Antes hace un respaldo .zip autom\u00E1tico en savedata/.",
+                "How to use save helpers: while in the game menu open Quick Menu \u2192 CHEATS to add +1M P$ or Unlock All (songs, All Night, costumes, accessories & characters). An automatic .zip backup is saved first in savedata/.")));
         } else {
             detail.addView(theme.sectionHeader(this, t("INTERFAZ Y DIAGN\u00D3STICO", "UI & DIAGNOSTICS")));
             addChoiceRow(detail, t("Idioma / Language", "Language"),
-                t("AUTO detecta el idioma del sistema. Tambi\u00E9n puedes fijar ES o EN.",
-                  "AUTO detects system locale. Or force ES / EN manually."),
+                t("AUTO detecta el idioma de tu celular. Puedes fijar ES o EN manualmente si prefieres.",
+                  "AUTO detects your phone language. Or choose ES / EN manually."),
                 new String[] { "AUTO", "ES", "EN" }, new String[] { "auto", "es", "en" }, "lang", "auto", () -> buildUi());
             addChoiceRow(detail, t("Tema visual", "Theme"),
-                t("Paleta de colores del launcher y el men\u00FA r\u00E1pido (Midnight, Velvet, Mono).",
-                  "Color theme for launcher and quick menu (Midnight, Velvet, Mono)."),
+                t("Cambia los colores del launcher y el men\u00FA r\u00E1pido (Midnight, Velvet o Mono).",
+                  "Changes launcher and quick menu colors (Midnight, Velvet or Mono)."),
                 new String[] { "MIDNIGHT", "VELVET", "MONO" },
                 new String[] { "midnight", "velvet", "mono" }, "theme", "midnight",
                 () -> { theme = PersonaTheme.byId(ini.getStr("theme", "midnight")); buildUi(); });
@@ -1622,8 +1774,8 @@ public class LauncherActivity extends Activity {
                 new String[] { t("ESTILO A", "STYLE A"), t("ESTILO B", "STYLE B") },
                 new String[] { "split", "hero" }, "home_style", "split", null);
             addChoiceRow(detail, t("M\u00FAsica de fondo (BGM)", "Background Music (BGM)"),
-                t("Reproduce SNOWFLAKES - Narasaki Remix en bucle dentro del launcher.",
-                  "Loops SNOWFLAKES - Narasaki Remix inside the launcher."),
+                t("Activa o apaga la canci\u00F3n SNOWFLAKES - Narasaki Remix en el launcher (se pausa al jugar).",
+                  "Turns SNOWFLAKES - Narasaki Remix on/off inside the launcher (pauses while playing)."),
                 new String[] { "OFF", "ON" }, new String[] { "0", "1" }, "bgm_enabled", "1",
                 () -> MenuBgmPlayer.setEnabled(this, ini.getInt("bgm_enabled", 1) != 0));
             /* BGM volume slider */
@@ -2169,285 +2321,497 @@ public class LauncherActivity extends Activity {
         showModalCard(card, 380);
     }
 
-    /* ---------------- TAB 3: ARCHIVOS (Ordered 2-col PDG3Android hub + Deep Check) ---------------- */
+    /* ---------------- TAB 4: ARCHIVOS (Master-Detail 3 cols: DATOS Y FW / MODS / SAVES Y LOGS) ---------------- */
     private View buildFilesTab() {
-        final DumpChecker dc = DumpChecker.inspect();
+        String[] cats = {
+            t("DATOS Y FW", "DATA & FW"),
+            "MODS (.ZIP)",
+            t("SAVES Y LOGS", "SAVES & LOGS")
+        };
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout rail = new LinearLayout(this);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setBackground(theme.box(theme.panel, theme.border, Math.max(1, dp(1))));
+        rail.setPadding(dp(6), dp(6), dp(6), dp(6));
+        for (int i = 0; i < cats.length; i++) {
+            final int idx = i;
+            TextView tv = new TextView(this);
+            tv.setText(cats[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tv.setTypeface(PersonaTheme.fontBold(this));
+            tv.setLetterSpacing(0.06f);
+            tv.setPadding(dp(10), dp(10), dp(10), dp(10));
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            tv.setOnClickListener(v -> {
+                if (filesCat != idx) {
+                    filesCat = idx;
+                    filesScrollY = 0;
+                    UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                    updateFilesRailStyles();
+                    populateFilesDetail();
+                    animateSubPaneEnter(filesDetailCol);
+                    if (filesScrollView != null) filesScrollView.scrollTo(0, 0);
+                }
+            });
+            filesRailViews[i] = tv;
+            rail.addView(tv);
+        }
+        updateFilesRailStyles();
+        root.addView(rail, new LinearLayout.LayoutParams(dp(148), ViewGroup.LayoutParams.MATCH_PARENT));
+
         ScrollView sv = new ScrollView(this);
         filesScrollView = sv;
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        filesDetailCol = new LinearLayout(this);
+        filesDetailCol.setOrientation(LinearLayout.VERTICAL);
+        populateFilesDetail();
 
-        /* Top Action Banner */
-        LinearLayout hdr = new LinearLayout(this);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.setBackground(theme.topAccentBox(this, theme.panel, dc.allReady ? theme.ok : theme.warn));
-        hdr.setPadding(dp(12), dp(8), dp(12), dp(8));
-
-        LinearLayout hdrTxt = new LinearLayout(this);
-        hdrTxt.setOrientation(LinearLayout.VERTICAL);
-        TextView ht = new TextView(this);
-        ht.setText(t("GESTOR DE ARCHIVOS \u2014 /sdcard/PP4DAndroid/", "FILE MANAGER \u2014 /sdcard/PP4DAndroid/"));
-        ht.setTextColor(theme.ivory);
-        ht.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        ht.setTypeface(PersonaTheme.fontExtraBold(this));
-        hdrTxt.addView(ht);
-        TextView hs = new TextView(this);
-        hs.setText(dc.allReady
-            ? t("Todos los archivos obligatorios presentes. Usa Verificar para comprobar cabeceras ELF/CPK.",
-                "All required files present. Use Verify to inspect ELF/CPK header integrity.")
-            : t("Faltan archivos obligatorios o permiso de almacenamiento.",
-                "Missing required files or storage permission."));
-        hs.setTextColor(theme.textMuted);
-        hs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        hs.setTypeface(PersonaTheme.fontRegular(this));
-        hdrTxt.addView(hs);
-        hdr.addView(hdrTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView verifyBtn = theme.actionButton(this, t("VERIFICAR ARCHIVOS", "VERIFY FILES"), true);
-        verifyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        verifyBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
-        verifyBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            showDeepVerifyModal();
-        });
-        hdr.addView(verifyBtn);
-
-        TextView wizBtn = theme.actionButton(this, t("ASISTENTE SETUP", "SETUP WIZARD"), false);
-        wizBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        wizBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
-        wizBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            if (wizardOverlay != null) wizardOverlay.openAtFirstMissing();
-        });
-        addBtnWithMargin(hdr, wizBtn, dp(6));
-
-        TextView refBtn = theme.actionButton(this, t("REFRESCAR", "REFRESH"), false);
-        refBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-        refBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        refBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
-            buildUi();
-        });
-        addBtnWithMargin(hdr, refBtn, dp(6));
-        root.addView(hdr);
-
-        /* Misplaced files warning card */
-        if (!dc.misplacedNotes.isEmpty()) {
-            LinearLayout warn = new LinearLayout(this);
-            warn.setOrientation(LinearLayout.VERTICAL);
-            warn.setBackground(theme.topAccentBorderBox(this, Color.parseColor("#281D0A"), theme.warn, theme.warn, 2.5f));
-            warn.setPadding(dp(12), dp(8), dp(12), dp(8));
-            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            wlp.topMargin = dp(8);
-            TextView wt = new TextView(this);
-            wt.setText(t("ARCHIVOS MAL UBICADOS DETECTADOS", "MISPLACED FILES DETECTED"));
-            wt.setTextColor(theme.warn);
-            wt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-            wt.setTypeface(PersonaTheme.fontBold(this));
-            warn.addView(wt);
-            for (String n : dc.misplacedNotes) {
-                warn.addView(noteText("\u2022 " + n));
-            }
-            root.addView(warn, wlp);
-        }
-
-        /* 2-Column Landscape Layout */
-        LinearLayout cols = new LinearLayout(this);
-        cols.setOrientation(LinearLayout.HORIZONTAL);
-        cols.setBaselineAligned(false);
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cLp.topMargin = dp(8);
-
-        /* LEFT COLUMN: Required, Optional, Paths & Logs */
-        LinearLayout leftCol = new LinearLayout(this);
-        leftCol.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout reqCard = filesCard(dc.allReady ? theme.ok : theme.warn);
-        reqCard.addView(theme.sectionHeader(this, t("ARCHIVOS OBLIGATORIOS", "REQUIRED FILES")));
-        reqCard.addView(fileStatusRow(t("Permiso almacenamiento", "Storage permission"), IniStore.BASE_DIR,
-            dc.hasStoragePerm ? "OK" : t("FALTA", "MISS"), dc.hasStoragePerm ? theme.ok : theme.warn,
-            dc.hasStoragePerm ? null : () -> requestStoragePermission(), t("PERMITIR", "GRANT")));
-        reqCard.addView(fileStatusRow("eboot.bin", "PCSE00764/eboot.bin \u00B7 " + (dc.hasEboot ? DumpChecker.fmtBytes(dc.ebootBytes) : "~4.6 MB"),
-            dc.hasEboot ? "OK" : t("FALTA", "MISS"), dc.hasEboot ? theme.ok : theme.warn,
-            () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_EBOOT), t("IMP", "IMP")));
-        reqCard.addView(fileStatusRow("data.cpk", "PCSE00764/data/data.cpk \u00B7 " + (dc.hasCpk ? DumpChecker.fmtBytes(dc.cpkBytes) : "~1.7 GB"),
-            dc.hasCpk ? "OK" : t("FALTA", "MISS"), dc.hasCpk ? theme.ok : theme.warn,
-            () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_CPK), t("IMP", "IMP")));
-        reqCard.addView(fileStatusRow("vita.cpk", "PCSE00764/data/vita.cpk \u00B7 " + (dc.hasVitaCpk ? DumpChecker.fmtBytes(dc.vitaCpkBytes) : "~1.4 GB"),
-            dc.hasVitaCpk ? "OK" : t("FALTA", "MISS"), dc.hasVitaCpk ? theme.ok : theme.warn,
-            () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_VITA_CPK), t("IMP", "IMP")));
-        reqCard.addView(fileStatusRow("param.sfo", "PCSE00764/sce_sys/param.sfo \u00B7 " + (dc.hasParamSfo ? DumpChecker.fmtBytes(dc.paramSfoBytes) : "~1.3 KB"),
-            dc.hasParamSfo ? "OK" : t("FALTA", "MISS"), dc.hasParamSfo ? theme.ok : theme.warn,
-            () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_PARAM_SFO), t("IMP", "IMP")));
-        reqCard.addView(fileStatusRow("TROPHY.TRP", "PCSE00764/sce_sys/trophy/NPWR09381_00/ \u00B7 " + (dc.hasTrophyTrp ? DumpChecker.fmtBytes(dc.trophyTrpBytes) : "~3.3 MB"),
-            dc.hasTrophyTrp ? "OK" : t("FALTA", "MISS"), dc.hasTrophyTrp ? theme.ok : theme.warn,
-            null, null));
-        reqCard.addView(fileStatusRow("libgxm_es4.suprx.elf", "fw374/ \u00B7 " + (dc.hasGxm ? DumpChecker.fmtBytes(dc.gxmBytes) : "~149 KB"),
-            dc.hasGxm ? "OK" : t("FALTA", "MISS"), dc.hasGxm ? theme.ok : theme.warn,
-            () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_GXM), t("IMP", "IMP")));
-        reqCard.addView(fileStatusRow("libgpu_es4.suprx.elf", "fw374/ \u00B7 " + (dc.hasGpu ? DumpChecker.fmtBytes(dc.gpuBytes) : "~11 KB"),
-            dc.hasGpu ? "OK" : t("FALTA", "MISS"), dc.hasGpu ? theme.ok : theme.warn,
-            () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_GPU), t("IMP", "IMP")));
-        TextView pupBtn = theme.actionButton(this,
-            t("EXTRAER DESDE PSVUPDAT.PUP (AUTO)", "EXTRACT FROM PSVUPDAT.PUP (AUTO)"), !(dc.hasGxm && dc.hasGpu));
-        pupBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
-        pupBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        pupBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            startImportPicker(SetupWizardOverlay.REQ_IMPORT_PUP);
-        });
-        reqCard.addView(pupBtn, topMarginLp(8));
-        reqCard.addView(noteText(t(
-            "Firmware compatible: FW 3.74 oficial (recomendada y verificada). El extractor acepta PSVUPDAT.PUP / PSP2UPDAT.PUP retail 3.60\u20133.74 y extrae solo libgxm_es4 y libgpu_es4.",
-            "Compatible firmware: Official FW 3.74 (recommended & verified). Extractor accepts retail PSVUPDAT.PUP / PSP2UPDAT.PUP 3.60\u20133.74 and pulls only libgxm_es4 & libgpu_es4.")));
-        leftCol.addView(reqCard);
-
-        LinearLayout logCard = filesCard(dc.crashLogBytes > 0L ? theme.err : theme.accent);
-        logCard.addView(theme.sectionHeader(this, t("DIAGN\u00D3STICO Y LOGS", "DIAGNOSTICS & LOGS")));
-        logCard.addView(noteText("pp4d_perf.log: " + DumpChecker.fmtBytes(dc.perfLogBytes)
-            + "  \u00B7  pp4d_perf.prev.log: " + DumpChecker.fmtBytes(dc.perfLogPrevBytes)
-            + "  \u00B7  crash: " + DumpChecker.fmtBytes(dc.crashLogBytes)));
-        if (lastPerfLog.isEmpty()) lastPerfLog = DumpChecker.readPerfLogTail(60);
-        final TextView logTv = new TextView(this);
-        logTv.setText(lastPerfLog);
-        logTv.setTextColor(theme.textMuted);
-        logTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.6f);
-        logTv.setTypeface(Typeface.MONOSPACE);
-        logTv.setBackground(theme.box(theme.bg, theme.border, Math.max(1, dp(1))));
-        logTv.setPadding(dp(7), dp(6), dp(7), dp(6));
-        logTv.setMaxLines(18);
-
-        LinearLayout lBtns1 = new LinearLayout(this);
-        lBtns1.setOrientation(LinearLayout.HORIZONTAL);
-        TextView loadCur = theme.actionButton(this, t("LOG ACTUAL", "CURRENT LOG"), false);
-        loadCur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
-        loadCur.setPadding(dp(8), dp(6), dp(8), dp(6));
-        loadCur.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
-            lastPerfLog = DumpChecker.readPerfLogTail(140);
-            logTv.setText(lastPerfLog);
-        });
-        lBtns1.addView(loadCur);
-
-        TextView loadPrev = theme.actionButton(this, "LOG .PREV", false);
-        loadPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
-        loadPrev.setPadding(dp(8), dp(6), dp(8), dp(6));
-        loadPrev.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
-            lastPerfLog = DumpChecker.readPerfLogPrevTail(140);
-            logTv.setText(lastPerfLog);
-        });
-        addBtnWithMargin(lBtns1, loadPrev, dp(6));
-        logCard.addView(lBtns1, topMarginLp(4));
-
-        LinearLayout lBtns2 = new LinearLayout(this);
-        lBtns2.setOrientation(LinearLayout.HORIZONTAL);
-        TextView loadDiag = theme.actionButton(this, "CRASH / DIAG", false);
-        loadDiag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
-        loadDiag.setPadding(dp(8), dp(6), dp(8), dp(6));
-        loadDiag.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
-            String c = DumpChecker.readCrashLogTail(60);
-            String d = DumpChecker.buildDiagnosticsReport(this, ini, es());
-            lastPerfLog = c + "\n" + d;
-            logTv.setText(lastPerfLog);
-        });
-        lBtns2.addView(loadDiag);
-
-        TextView expZip = theme.actionButton(this, t("EXPORTAR (.ZIP)", "EXPORT (.ZIP)"), false);
-        expZip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
-        expZip.setPadding(dp(8), dp(6), dp(8), dp(6));
-        expZip.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            String out = DumpChecker.exportLogBundleZip(this);
-            Toast.makeText(this, out != null ? ("OK: " + out) : t("Error exportando logs", "Failed exporting logs"),
-                Toast.LENGTH_LONG).show();
-        });
-        addBtnWithMargin(lBtns2, expZip, dp(6));
-        logCard.addView(lBtns2, topMarginLp(5));
-        logCard.addView(logTv, topMarginLp(6));
-        leftCol.addView(logCard, topMarginLp(8));
-
-        cols.addView(leftCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
-
-        /* RIGHT COLUMN: Saves, Shaders, Quick Import & Dirs */
-        LinearLayout rightCol = new LinearLayout(this);
-        rightCol.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout saveCard = filesCard(theme.ok);
-        saveCard.addView(theme.sectionHeader(this, t("PARTIDAS Y BACKUPS", "SAVES & BACKUPS")));
-        saveCard.addView(infoLine(t("Saves locales", "Local saves"), dc.saveFiles + " (" + DumpChecker.fmtBytes(dc.saveBytes) + ")"));
-        saveCard.addView(infoLine("Backups .zip", String.valueOf(dc.backupCount)));
-        LinearLayout sBtns = new LinearLayout(this);
-        sBtns.setOrientation(LinearLayout.HORIZONTAL);
-        TextView bkBtn = theme.actionButton(this, t("CREAR BACKUP", "CREATE BACKUP"), true);
-        bkBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
-        bkBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        bkBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            String out = DumpChecker.backupSavesZip();
-            Toast.makeText(this, out != null ? ("OK: " + out) : t("Sin saves / error", "No saves / error"),
-                Toast.LENGTH_LONG).show();
-            selectTab(TAB_FILES);
-        });
-        sBtns.addView(bkBtn);
-        TextView rsBtn = theme.actionButton(this, t("RESTAURAR", "RESTORE"), false);
-        rsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
-        rsBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        rsBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            showRestoreBackupModal();
-        });
-        addBtnWithMargin(sBtns, rsBtn, dp(6));
-        saveCard.addView(sBtns, topMarginLp(6));
-        rightCol.addView(saveCard);
-
-        LinearLayout shCard = filesCard(theme.accent2);
-        shCard.addView(theme.sectionHeader(this, t("CACH\u00C9 DE SHADERS", "SHADER CACHE")));
-        shCard.addView(infoLine("recipes.txt", dc.recipeLines + " " + t("recetas", "recipes")));
-        shCard.addView(infoLine(t("Tama\u00F1o cach\u00E9", "Cache size"), dc.shaderCacheFiles + " (" + DumpChecker.fmtBytes(dc.shaderCacheBytes) + ")"));
-        TextView clrBtn = theme.actionButton(this, t("LIMPIAR SHADERS", "CLEAR SHADERS"), false);
-        clrBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
-        clrBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        clrBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.ALERT);
-            int n = DumpChecker.clearShaderCache();
-            Toast.makeText(this, t("Borrados: ", "Deleted: ") + n, Toast.LENGTH_SHORT).show();
-            selectTab(TAB_FILES);
-        });
-        shCard.addView(clrBtn, topMarginLp(6));
-        rightCol.addView(shCard, topMarginLp(8));
-
-        LinearLayout dirCard = filesCard(theme.border);
-        dirCard.addView(theme.sectionHeader(this, t("ESTRUCTURA DE CARPETAS", "FOLDER TREE")));
-        dirCard.addView(infoLine("Base", IniStore.BASE_DIR));
-        dirCard.addView(infoLine("Juego", "PCSE00764/"));
-        dirCard.addView(infoLine("FW 3.74", "fw374/"));
-        dirCard.addView(infoLine("Saves", "save/  \u00B7  backups/"));
-        TextView mkDirBtn = theme.actionButton(this, t("CREAR CARPETAS FALTANTES", "CREATE MISSING FOLDERS"), false);
-        mkDirBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
-        mkDirBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-        mkDirBtn.setOnClickListener(v -> {
-            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
-            DumpChecker.ensureFolderTree();
-            Toast.makeText(this, t("Carpetas verificadas", "Folders verified"), Toast.LENGTH_SHORT).show();
-            selectTab(TAB_FILES);
-        });
-        dirCard.addView(mkDirBtn, topMarginLp(6));
-        rightCol.addView(dirCard, topMarginLp(8));
-
-        LinearLayout.LayoutParams rColLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.95f);
-        rColLp.leftMargin = dp(8);
-        cols.addView(rightCol, rColLp);
-        root.addView(cols, cLp);
-
-        sv.addView(root);
+        sv.addView(filesDetailCol);
         final int targetFy = filesScrollY;
         if (targetFy > 0) sv.post(() -> sv.scrollTo(0, targetFy));
-        return sv;
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        svLp.leftMargin = dp(10);
+        root.addView(sv, svLp);
+        return root;
+    }
+
+    private void updateFilesRailStyles() {
+        for (int i = 0; i < filesRailViews.length; i++) {
+            TextView tv = filesRailViews[i];
+            if (tv == null) continue;
+            boolean act = (i == filesCat);
+            tv.setTextColor(act ? theme.accent : theme.textMuted);
+            tv.setBackground(act ? theme.box(theme.panelAlt, theme.accent, Math.max(1, dp(1))) : null);
+        }
+    }
+
+    private void populateFilesDetail() {
+        if (filesDetailCol == null) return;
+        LinearLayout detail = filesDetailCol;
+        detail.removeAllViews();
+        final DumpChecker dc = DumpChecker.inspect();
+
+        if (filesCat == 0) {
+            LinearLayout hdr = new LinearLayout(this);
+            hdr.setOrientation(LinearLayout.HORIZONTAL);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+            hdr.setBackground(theme.topAccentBox(this, theme.panel, dc.allReady ? theme.ok : theme.warn));
+            hdr.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+            LinearLayout hdrTxt = new LinearLayout(this);
+            hdrTxt.setOrientation(LinearLayout.VERTICAL);
+            TextView ht = new TextView(this);
+            ht.setText(t("ARCHIVOS \u2014 /sdcard/PP4DAndroid/", "FILES \u2014 /sdcard/PP4DAndroid/"));
+            ht.setTextColor(theme.ivory);
+            ht.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            ht.setTypeface(PersonaTheme.fontExtraBold(this));
+            hdrTxt.addView(ht);
+            TextView hs = new TextView(this);
+            hs.setText(dc.allReady
+                ? t("Todos los archivos obligatorios listos. Verifica cabeceras ELF/CPK.",
+                    "All required files ready. Verify ELF/CPK headers anytime.")
+                : t("Faltan archivos obligatorios o permiso de almacenamiento.",
+                    "Missing required files or storage permission."));
+            hs.setTextColor(theme.textMuted);
+            hs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+            hs.setTypeface(PersonaTheme.fontRegular(this));
+            hdrTxt.addView(hs);
+            hdr.addView(hdrTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView verifyBtn = theme.actionButton(this, t("VERIFICAR", "VERIFY"), true);
+            verifyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+            verifyBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            verifyBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                showDeepVerifyModal();
+            });
+            hdr.addView(verifyBtn);
+
+            TextView wizBtn = theme.actionButton(this, t("ASISTENTE", "WIZARD"), false);
+            wizBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+            wizBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            wizBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                if (wizardOverlay != null) wizardOverlay.openAtFirstMissing();
+            });
+            addBtnWithMargin(hdr, wizBtn, dp(6));
+            detail.addView(hdr);
+
+            if (!dc.misplacedNotes.isEmpty()) {
+                LinearLayout warn = new LinearLayout(this);
+                warn.setOrientation(LinearLayout.VERTICAL);
+                warn.setBackground(theme.topAccentBorderBox(this, Color.parseColor("#281D0A"), theme.warn, theme.warn, 2.5f));
+                warn.setPadding(dp(12), dp(8), dp(12), dp(8));
+                TextView wt = new TextView(this);
+                wt.setText(t("ARCHIVOS MAL UBICADOS DETECTADOS", "MISPLACED FILES DETECTED"));
+                wt.setTextColor(theme.warn);
+                wt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                wt.setTypeface(PersonaTheme.fontBold(this));
+                warn.addView(wt);
+                for (String n : dc.misplacedNotes) warn.addView(noteText("\u2022 " + n));
+                detail.addView(warn, topMarginLp(8));
+            }
+
+            LinearLayout reqCard = filesCard(dc.allReady ? theme.ok : theme.warn);
+            reqCard.addView(theme.sectionHeader(this, t("ARCHIVOS OBLIGATORIOS", "REQUIRED FILES")));
+            reqCard.addView(fileStatusRow(t("Permiso almacenamiento", "Storage permission"), IniStore.BASE_DIR,
+                dc.hasStoragePerm ? "OK" : t("FALTA", "MISS"), dc.hasStoragePerm ? theme.ok : theme.warn,
+                dc.hasStoragePerm ? null : () -> requestStoragePermission(), t("PERMITIR", "GRANT")));
+            reqCard.addView(fileStatusRow("eboot.bin", "PCSE00764/eboot.bin \u00B7 " + (dc.hasEboot ? DumpChecker.fmtBytes(dc.ebootBytes) : "~4.6 MB"),
+                dc.hasEboot ? "OK" : t("FALTA", "MISS"), dc.hasEboot ? theme.ok : theme.warn,
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_EBOOT), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("data.cpk", "PCSE00764/data/data.cpk \u00B7 " + (dc.hasCpk ? DumpChecker.fmtBytes(dc.cpkBytes) : "~1.7 GB"),
+                dc.hasCpk ? "OK" : t("FALTA", "MISS"), dc.hasCpk ? theme.ok : theme.warn,
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_CPK), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("vita.cpk", "PCSE00764/data/vita.cpk \u00B7 " + (dc.hasVitaCpk ? DumpChecker.fmtBytes(dc.vitaCpkBytes) : "~1.4 GB"),
+                dc.hasVitaCpk ? "OK" : t("FALTA", "MISS"), dc.hasVitaCpk ? theme.ok : theme.warn,
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_VITA_CPK), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("param.sfo", "PCSE00764/sce_sys/param.sfo \u00B7 " + (dc.hasParamSfo ? DumpChecker.fmtBytes(dc.paramSfoBytes) : "~1.3 KB"),
+                dc.hasParamSfo ? "OK" : t("FALTA", "MISS"), dc.hasParamSfo ? theme.ok : theme.warn,
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_PARAM_SFO), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("TROPHY.TRP", "PCSE00764/sce_sys/trophy/NPWR09381_00/ \u00B7 " + (dc.hasTrophyTrp ? DumpChecker.fmtBytes(dc.trophyTrpBytes) : "~3.3 MB"),
+                dc.hasTrophyTrp ? "OK" : t("FALTA", "MISS"), dc.hasTrophyTrp ? theme.ok : theme.warn,
+                null, null));
+            reqCard.addView(fileStatusRow("libgxm_es4.suprx.elf", "fw374/ \u00B7 " + (dc.hasGxm ? DumpChecker.fmtBytes(dc.gxmBytes) : "~149 KB"),
+                dc.hasGxm ? "OK" : t("FALTA", "MISS"), dc.hasGxm ? theme.ok : theme.warn,
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_GXM), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("libgpu_es4.suprx.elf", "fw374/ \u00B7 " + (dc.hasGpu ? DumpChecker.fmtBytes(dc.gpuBytes) : "~11 KB"),
+                dc.hasGpu ? "OK" : t("FALTA", "MISS"), dc.hasGpu ? theme.ok : theme.warn,
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_GPU), t("IMP", "IMP")));
+            TextView pupBtn = theme.actionButton(this,
+                t("EXTRAER DESDE PSVUPDAT.PUP (AUTO)", "EXTRACT FROM PSVUPDAT.PUP (AUTO)"), !(dc.hasGxm && dc.hasGpu));
+            pupBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            pupBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+            pupBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                startImportPicker(SetupWizardOverlay.REQ_IMPORT_PUP);
+            });
+            reqCard.addView(pupBtn, topMarginLp(8));
+            reqCard.addView(noteText(t(
+                "Firmware compatible: FW 3.74 oficial (recomendada). Acepta PSVUPDAT.PUP / PSP2UPDAT.PUP retail 3.60\u20133.74.",
+                "Compatible firmware: Official FW 3.74 (recommended). Accepts retail PSVUPDAT.PUP / PSP2UPDAT.PUP 3.60\u20133.74.")));
+            detail.addView(reqCard, topMarginLp(8));
+
+            LinearLayout dirRow = new LinearLayout(this);
+            dirRow.setOrientation(LinearLayout.HORIZONTAL);
+            dirRow.setBaselineAligned(false);
+            LinearLayout shCard = filesCard(theme.accent2);
+            shCard.addView(theme.sectionHeader(this, t("CACH\u00C9 DE SHADERS", "SHADER CACHE")));
+            shCard.addView(infoLine("recipes.txt", dc.recipeLines + " " + t("recetas", "recipes")));
+            shCard.addView(infoLine(t("Tama\u00F1o", "Size"), dc.shaderCacheFiles + " (" + DumpChecker.fmtBytes(dc.shaderCacheBytes) + ")"));
+            TextView clrBtn = theme.actionButton(this, t("LIMPIAR SHADERS", "CLEAR SHADERS"), false);
+            clrBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            clrBtn.setPadding(dp(9), dp(6), dp(9), dp(6));
+            clrBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.ALERT);
+                int n = DumpChecker.clearShaderCache();
+                Toast.makeText(this, t("Borrados: ", "Deleted: ") + n, Toast.LENGTH_SHORT).show();
+                populateFilesDetail();
+            });
+            shCard.addView(clrBtn, topMarginLp(6));
+            dirRow.addView(shCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout dirCard = filesCard(theme.border);
+            dirCard.addView(theme.sectionHeader(this, t("CARPETAS", "FOLDERS")));
+            dirCard.addView(infoLine("Juego / FW", "PCSE00764/  \u00B7  fw374/"));
+            dirCard.addView(infoLine("Saves / Mods", "save/  \u00B7  mods/  \u00B7  cache/"));
+            TextView mkDirBtn = theme.actionButton(this, t("CREAR FALTANTES", "CREATE MISSING"), false);
+            mkDirBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            mkDirBtn.setPadding(dp(9), dp(6), dp(9), dp(6));
+            mkDirBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                DumpChecker.ensureFolderTree();
+                Toast.makeText(this, t("Carpetas verificadas", "Folders verified"), Toast.LENGTH_SHORT).show();
+                populateFilesDetail();
+            });
+            dirCard.addView(mkDirBtn, topMarginLp(6));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            dlp.leftMargin = dp(8);
+            dirRow.addView(dirCard, dlp);
+            detail.addView(dirRow, topMarginLp(8));
+        } else if (filesCat == 1) {
+            LinearLayout hdr = new LinearLayout(this);
+            hdr.setOrientation(LinearLayout.VERTICAL);
+            hdr.setBackground(theme.topAccentBox(this, theme.panel, theme.accent));
+            hdr.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+            TextView ht = new TextView(this);
+            ht.setText(t("GESTOR DE MODS (.ZIP) \u2014 PRIORIDAD FIFO", "MOD MANAGER (.ZIP) \u2014 PRIORITY ORDER"));
+            ht.setTextColor(theme.ivory);
+            ht.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            ht.setTypeface(PersonaTheme.fontExtraBold(this));
+            hdr.addView(ht);
+
+            modsCountTv = new TextView(this);
+            modsCountTv.setText(t("Escaneando /sdcard/PP4DAndroid/mods/...", "Scanning /sdcard/PP4DAndroid/mods/..."));
+            modsCountTv.setTextColor(theme.textMuted);
+            modsCountTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+            modsCountTv.setTypeface(PersonaTheme.fontRegular(this));
+            modsCountTv.setPadding(0, dp(2), 0, dp(8));
+            hdr.addView(modsCountTv);
+
+            LinearLayout mBtns = new LinearLayout(this);
+            mBtns.setOrientation(LinearLayout.HORIZONTAL);
+            TextView impModBtn = theme.actionButton(this, t("+ IMPORTAR MOD (.ZIP)", "+ IMPORT MOD (.ZIP)"), true);
+            impModBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            impModBtn.setPadding(dp(11), dp(7), dp(11), dp(7));
+            impModBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                startImportPicker(REQ_IMPORT_MOD_ZIP);
+            });
+            mBtns.addView(impModBtn);
+
+            TextView refModBtn = theme.actionButton(this, t("REFRESCAR", "REFRESH"), false);
+            refModBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            refModBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+            refModBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                refreshModsCardInPlace();
+            });
+            addBtnWithMargin(mBtns, refModBtn, dp(6));
+
+            TextView clrCacheBtn = theme.actionButton(this, t("LIMPIAR CACH\u00C9", "CLEAR CACHE"), false);
+            clrCacheBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            clrCacheBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+            clrCacheBtn.setOnClickListener(v -> {
+                ModManager.clearCache();
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.ALERT);
+                Toast.makeText(this, t("Cach\u00E9 de mods limpiada", "Mod cache cleared"), Toast.LENGTH_SHORT).show();
+                refreshModsCardInPlace();
+            });
+            addBtnWithMargin(mBtns, clrCacheBtn, dp(6));
+            hdr.addView(mBtns);
+            detail.addView(hdr);
+
+            modsListCol = new LinearLayout(this);
+            modsListCol.setOrientation(LinearLayout.VERTICAL);
+            detail.addView(modsListCol, topMarginLp(8));
+            refreshModsCardInPlace();
+        } else {
+            LinearLayout saveCard = filesCard(theme.ok);
+            saveCard.addView(theme.sectionHeader(this, t("PARTIDAS Y BACKUPS", "SAVES & BACKUPS")));
+            saveCard.addView(infoLine(t("Saves locales", "Local saves"), dc.saveFiles + " (" + DumpChecker.fmtBytes(dc.saveBytes) + ")"));
+            saveCard.addView(infoLine("Backups .zip", String.valueOf(dc.backupCount)));
+            LinearLayout sBtns = new LinearLayout(this);
+            sBtns.setOrientation(LinearLayout.HORIZONTAL);
+            TextView bkBtn = theme.actionButton(this, t("CREAR BACKUP", "CREATE BACKUP"), true);
+            bkBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            bkBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+            bkBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                String out = DumpChecker.backupSavesZip();
+                Toast.makeText(this, out != null ? ("OK: " + out) : t("Sin saves / error", "No saves / error"),
+                    Toast.LENGTH_LONG).show();
+                populateFilesDetail();
+            });
+            sBtns.addView(bkBtn);
+            TextView rsBtn = theme.actionButton(this, t("RESTAURAR", "RESTORE"), false);
+            rsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            rsBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+            rsBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                showRestoreBackupModal();
+            });
+            addBtnWithMargin(sBtns, rsBtn, dp(6));
+            saveCard.addView(sBtns, topMarginLp(6));
+            detail.addView(saveCard);
+
+            LinearLayout logCard = filesCard(dc.crashLogBytes > 0L ? theme.err : theme.accent);
+            logCard.addView(theme.sectionHeader(this, t("DIAGN\u00D3STICO Y LOGS", "DIAGNOSTICS & LOGS")));
+            logCard.addView(noteText("pp4d_perf.log: " + DumpChecker.fmtBytes(dc.perfLogBytes)
+                + "  \u00B7  pp4d_perf.prev.log: " + DumpChecker.fmtBytes(dc.perfLogPrevBytes)
+                + "  \u00B7  crash: " + DumpChecker.fmtBytes(dc.crashLogBytes)));
+            if (lastPerfLog.isEmpty()) lastPerfLog = DumpChecker.readPerfLogTail(60);
+            final TextView logTv = new TextView(this);
+            logTv.setText(lastPerfLog);
+            logTv.setTextColor(theme.textMuted);
+            logTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.6f);
+            logTv.setTypeface(Typeface.MONOSPACE);
+            logTv.setBackground(theme.box(theme.bg, theme.border, Math.max(1, dp(1))));
+            logTv.setPadding(dp(7), dp(6), dp(7), dp(6));
+            logTv.setMaxLines(20);
+
+            LinearLayout lBtns = new LinearLayout(this);
+            lBtns.setOrientation(LinearLayout.HORIZONTAL);
+            TextView loadCur = theme.actionButton(this, t("LOG ACTUAL", "CURRENT LOG"), false);
+            loadCur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+            loadCur.setPadding(dp(8), dp(6), dp(8), dp(6));
+            loadCur.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                lastPerfLog = DumpChecker.readPerfLogTail(140);
+                logTv.setText(lastPerfLog);
+            });
+            lBtns.addView(loadCur);
+
+            TextView loadPrev = theme.actionButton(this, "LOG .PREV", false);
+            loadPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+            loadPrev.setPadding(dp(8), dp(6), dp(8), dp(6));
+            loadPrev.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                lastPerfLog = DumpChecker.readPerfLogPrevTail(140);
+                logTv.setText(lastPerfLog);
+            });
+            addBtnWithMargin(lBtns, loadPrev, dp(6));
+
+            TextView loadDiag = theme.actionButton(this, "CRASH / DIAG", false);
+            loadDiag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+            loadDiag.setPadding(dp(8), dp(6), dp(8), dp(6));
+            loadDiag.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                String c = DumpChecker.readCrashLogTail(60);
+                String d = DumpChecker.buildDiagnosticsReport(this, ini, es());
+                lastPerfLog = c + "\n" + d;
+                logTv.setText(lastPerfLog);
+            });
+            addBtnWithMargin(lBtns, loadDiag, dp(6));
+
+            TextView expZip = theme.actionButton(this, t("EXPORTAR (.ZIP)", "EXPORT (.ZIP)"), false);
+            expZip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+            expZip.setPadding(dp(8), dp(6), dp(8), dp(6));
+            expZip.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                String out = DumpChecker.exportLogBundleZip(this);
+                Toast.makeText(this, out != null ? ("OK: " + out) : t("Error exportando logs", "Failed exporting logs"),
+                    Toast.LENGTH_LONG).show();
+            });
+            addBtnWithMargin(lBtns, expZip, dp(6));
+            logCard.addView(lBtns, topMarginLp(5));
+            logCard.addView(logTv, topMarginLp(6));
+            detail.addView(logCard, topMarginLp(8));
+        }
+    }
+
+    private void refreshModsCardInPlace() {
+        if (modsListCol == null || modsCountTv == null) return;
+        final LinearLayout targetCol = modsListCol;
+        final TextView targetCount = modsCountTv;
+        new Thread(() -> {
+            final java.util.List<ModManager.ModInfo> mods = ModManager.listMods(ini);
+            final long cacheBytes = ModManager.getCacheSizeBytes();
+            runOnUiThread(() -> {
+                if (modsListCol != targetCol || modsCountTv != targetCount) return;
+                targetCol.removeAllViews();
+                int active = 0;
+                for (ModManager.ModInfo m : mods) if (m.enabled) active++;
+                targetCount.setText(t(
+                    "/sdcard/PP4DAndroid/mods/  \u00B7  " + active + "/" + mods.size() + " activos  \u00B7  Cach\u00E9: " + DumpChecker.fmtBytes(cacheBytes),
+                    "/sdcard/PP4DAndroid/mods/  \u00B7  " + active + "/" + mods.size() + " enabled  \u00B7  Cache: " + DumpChecker.fmtBytes(cacheBytes)));
+                if (mods.isEmpty()) {
+                    LinearLayout empty = filesCard(theme.border);
+                    empty.addView(noteText(t(
+                        "No hay mods .zip instalados. Usa '+ IMPORTAR MOD (.ZIP)' para agregar traducciones, undub o texturas sin tocar data.cpk ni eboot.bin.",
+                        "No .zip mods installed. Use '+ IMPORT MOD (.ZIP)' to add translations, undub, or textures without touching data.cpk or eboot.bin.")));
+                    targetCol.addView(empty);
+                    return;
+                }
+                for (final ModManager.ModInfo m : mods) {
+                    LinearLayout card = filesCard(m.enabled ? theme.ok : theme.border);
+                    LinearLayout topRow = new LinearLayout(this);
+                    topRow.setOrientation(LinearLayout.HORIZONTAL);
+                    topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                    LinearLayout meta = new LinearLayout(this);
+                    meta.setOrientation(LinearLayout.VERTICAL);
+                    String titleStr = (m.enabled ? ("#" + (m.priorityIndex + 1) + "  ") : "")
+                        + m.name + (m.version != null && !m.version.isEmpty() ? (" v" + m.version) : "");
+                    TextView nt = new TextView(this);
+                    nt.setText(titleStr);
+                    nt.setTextColor(m.enabled ? theme.ivory : theme.text);
+                    nt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+                    nt.setTypeface(PersonaTheme.fontExtraBold(this));
+                    nt.setMaxLines(1);
+                    nt.setEllipsize(TextUtils.TruncateAt.END);
+                    meta.addView(nt);
+
+                    StringBuilder badge = new StringBuilder();
+                    badge.append(m.fileCount).append(t(" archivos", " files"));
+                    if (m.hasPatchCpk) badge.append(" \u00B7 CPK");
+                    if (m.hasStrings) badge.append(" \u00B7 eboot");
+                    badge.append(" \u00B7 ").append(DumpChecker.fmtBytes(m.zipSizeBytes));
+                    if (m.author != null && !m.author.isEmpty()) badge.append(" \u00B7 ").append(m.author);
+                    TextView bt = new TextView(this);
+                    bt.setText(badge.toString());
+                    bt.setTextColor(m.enabled ? theme.accent2 : theme.textMuted);
+                    bt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.0f);
+                    bt.setTypeface(PersonaTheme.fontBold(this));
+                    meta.addView(bt);
+                    topRow.addView(meta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    if (m.enabled && active > 1) {
+                        TextView upBtn = theme.actionButton(this, "\u2191", false);
+                        upBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+                        upBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
+                        upBtn.setEnabled(m.priorityIndex > 0);
+                        upBtn.setAlpha(m.priorityIndex > 0 ? 1f : 0.35f);
+                        upBtn.setOnClickListener(v -> {
+                            if (ModManager.moveModPriority(ini, m.fileName, -1)) {
+                                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                                refreshModsCardInPlace();
+                            }
+                        });
+                        addBtnWithMargin(topRow, upBtn, dp(4));
+
+                        TextView dnBtn = theme.actionButton(this, "\u2193", false);
+                        dnBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+                        dnBtn.setPadding(dp(8), dp(5), dp(8), dp(5));
+                        dnBtn.setEnabled(m.priorityIndex < active - 1);
+                        dnBtn.setAlpha(m.priorityIndex < active - 1 ? 1f : 0.35f);
+                        dnBtn.setOnClickListener(v -> {
+                            if (ModManager.moveModPriority(ini, m.fileName, 1)) {
+                                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
+                                refreshModsCardInPlace();
+                            }
+                        });
+                        addBtnWithMargin(topRow, dnBtn, dp(4));
+                    }
+
+                    TextView tog = theme.actionButton(this, m.enabled ? "ON" : "OFF", m.enabled);
+                    tog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.4f);
+                    tog.setPadding(dp(11), dp(6), dp(11), dp(6));
+                    tog.setOnClickListener(v -> {
+                        boolean next = !m.enabled;
+                        ModManager.setModEnabled(ini, m.fileName, next);
+                        UiSfxPlayer.play(this, next ? UiSfxPlayer.Sfx.TOGGLE_ON : UiSfxPlayer.Sfx.TOGGLE_OFF);
+                        refreshModsCardInPlace();
+                    });
+                    addBtnWithMargin(topRow, tog, dp(6));
+
+                    final boolean[] armDel = { false };
+                    final TextView delBtn = theme.dangerButton(this, "\u2715", false);
+                    delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.4f);
+                    delBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+                    delBtn.setOnClickListener(v -> {
+                        if (!armDel[0]) {
+                            armDel[0] = true;
+                            delBtn.setText("?");
+                            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.ALERT);
+                            return;
+                        }
+                        ModManager.deleteMod(ini, m.fileName);
+                        UiSfxPlayer.play(this, UiSfxPlayer.Sfx.BACK);
+                        Toast.makeText(this, t("Eliminado: ", "Deleted: ") + m.fileName, Toast.LENGTH_SHORT).show();
+                        refreshModsCardInPlace();
+                    });
+                    addBtnWithMargin(topRow, delBtn, dp(5));
+
+                    card.addView(topRow);
+                    if (m.description != null && !m.description.isEmpty()) {
+                        TextView dt = new TextView(this);
+                        dt.setText(m.description);
+                        dt.setTextColor(theme.textMuted);
+                        dt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+                        dt.setTypeface(PersonaTheme.fontRegular(this));
+                        dt.setMaxLines(2);
+                        dt.setEllipsize(TextUtils.TruncateAt.END);
+                        dt.setPadding(0, dp(4), 0, 0);
+                        card.addView(dt);
+                    }
+                    targetCol.addView(card, topMarginLp(6));
+                }
+            });
+        }).start();
     }
 
     private LinearLayout filesCard(int topColor) {
@@ -2884,10 +3248,10 @@ public class LauncherActivity extends Activity {
         LinearLayout sumCard = filesCard(theme.accent);
         TextView sumTxt = new TextView(this);
         sumTxt.setText(t(
-            "Adaptaci\u00F3n nativa monocapa de Persona 4: Dancing All Night (PCSE00764) para Android con recompilaci\u00F3n est\u00E1tica ARM64, Vulkan directo y video H.264 por hardware.\n"
+            "Adaptaci\u00F3n nativa de Persona 4: Dancing All Night (PCSE00764) para Android \u2014 port nativo recompilado a ARM64, Vulkan directo y video H.264 por hardware.\n"
                 + "\u2022 Incluye control t\u00E1ctil Dual Ring 960\u00D7544 exacto y soporte completo de mandos con remapeo.\n"
                 + "\u2022 Extractor autom\u00E1tico de PSVUPDAT.PUP (FW 3.74 recomendada) y 40 logros nativos desde TROPHY.TRP.",
-            "Standalone single-layer Android port of Persona 4: Dancing All Night (PCSE00764) featuring ARM64 static recompilation, native Vulkan and hardware H.264 FMVs.\n"
+            "Standalone native ARM64 recomp port of Persona 4: Dancing All Night (PCSE00764) for Android featuring native Vulkan and hardware H.264 FMVs.\n"
                 + "\u2022 Includes exact 960\u00D7544 Dual Ring touch controls and full gamepad support with remapping.\n"
                 + "\u2022 Built-in PSVUPDAT.PUP extractor (FW 3.74 recommended) and 40 native TROPHY.TRP trophies."));
         sumTxt.setTextColor(theme.text);
@@ -2977,14 +3341,14 @@ public class LauncherActivity extends Activity {
 
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
-        String[] fNames = { t("TODOS", "ALL"), t("GR\u00C1FICOS", "GFX"), "PERF", t("MANDO", "PAD"), "AUDIO" };
-        final TextView[] fChips = new TextView[5];
+        String[] fNames = { t("TODOS", "ALL"), t("GR\u00C1FICOS", "GFX"), "PERF", t("MANDO", "PAD"), "AUDIO", t("TRUCOS/MODS", "CHEATS/MODS") };
+        final TextView[] fChips = new TextView[6];
         final LinearLayout listCol = new LinearLayout(this);
         listCol.setOrientation(LinearLayout.VERTICAL);
 
         final Runnable paintModal = () -> {
             title.setText(GraphicsGlossary.categoryTitle(cur[0], es()));
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 6; i++) {
                 boolean sel = (cur[0] == i);
                 fChips[i].setTextColor(sel ? theme.accentText : theme.textMuted);
                 fChips[i].setBackground(theme.focusableButtonBg(this,
@@ -2994,13 +3358,13 @@ public class LauncherActivity extends Activity {
             listCol.removeAllViews();
             GraphicsGlossary.populate(this, listCol, theme, es(), cur[0]);
         };
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             final int fi = i;
             TextView ch = new TextView(this);
             ch.setText(fNames[i]);
-            ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.0f);
             ch.setTypeface(PersonaTheme.fontBold(this));
-            ch.setPadding(dp(9), dp(5), dp(9), dp(5));
+            ch.setPadding(dp(8), dp(5), dp(8), dp(5));
             ch.setClickable(true);
             ch.setFocusable(true);
             ch.setOnClickListener(v -> {
@@ -3008,6 +3372,7 @@ public class LauncherActivity extends Activity {
                     cur[0] = fi;
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     paintModal.run();
+                    animateSubPaneEnter(listCol);
                 }
             });
             fChips[i] = ch;
@@ -3123,6 +3488,7 @@ public class LauncherActivity extends Activity {
                     trophyFilter = fi;
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     refreshTrophyListInPlace();
+                    animateSubPaneEnter(trophyListCol);
                 }
             });
             trophyFilterChips[i] = ch;
@@ -3385,6 +3751,7 @@ public class LauncherActivity extends Activity {
                     UiSfxPlayer.play(this, UiSfxPlayer.Sfx.MOVE);
                     updateInfoRailStyles();
                     populateInfoDetail();
+                    animateSubPaneEnter(infoDetailCol);
                     if (infoScrollView != null) infoScrollView.scrollTo(0, 0);
                 }
             });
@@ -3483,8 +3850,8 @@ public class LauncherActivity extends Activity {
 
             TextView appDesc = new TextView(this);
             appDesc.setText(t(
-                "Adaptaci\u00F3n nativa monocapa de Persona 4: Dancing All Night (PCSE00764) para Android mediante recompilaci\u00F3n est\u00E1tica a ARM64 y Vulkan nativo. Montaje directo desde /sdcard/PP4DAndroid/, controles Dual Ring 960\u00D7544 y compatibilidad con mandos externos.",
-                "Standalone single-layer Android port of Persona 4: Dancing All Night (PCSE00764) powered by ARM64 static recompilation and native Vulkan. Direct /sdcard/PP4DAndroid/ storage, exact 960\u00D7544 Dual Ring touch controls, and external gamepad support."));
+                "Port nativo recompilado de Persona 4: Dancing All Night (PCSE00764) para Android (ARM64 + Vulkan nativo). Montaje directo desde /sdcard/PP4DAndroid/, controles Dual Ring 960\u00D7544 y compatibilidad con mandos externos.",
+                "Standalone native ARM64 recomp port of Persona 4: Dancing All Night (PCSE00764) for Android with native Vulkan. Direct /sdcard/PP4DAndroid/ storage, exact 960\u00D7544 Dual Ring touch controls, and external gamepad support."));
             appDesc.setTextColor(theme.textMuted);
             appDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
             appDesc.setTypeface(PersonaTheme.fontRegular(this));
@@ -3620,7 +3987,7 @@ public class LauncherActivity extends Activity {
 
             TextView bio = new TextView(this);
             bio.setText(t(
-                "Yu Narukami y el Equipo de Investigaci\u00F3n regresan para ayudar a Rise Kujikawa en el escenario de medianoche del festival Love Meets Bonds. En PP4DAndroid el motor monocapa ejecuta el binario original recompilado a ARM64 con Vulkan directo, decodificaci\u00F3n FMV H.264 por hardware y controles t\u00E1ctiles Dual Ring verificados en las coordenadas exactas de PS Vita (960\u00D7544).",
+                "Yu Narukami y el Equipo de Investigaci\u00F3n regresan para ayudar a Rise Kujikawa en el escenario de medianoche del festival Love Meets Bonds. En PP4DAndroid nuestro recomp nativo ejecuta el binario original recompilado a ARM64 con Vulkan directo, decodificaci\u00F3n FMV H.264 por hardware y controles t\u00E1ctiles Dual Ring verificados en las coordenadas exactas de PS Vita (960\u00D7544).",
                 "Yu Narukami and the Investigation Team reunite to help Rise Kujikawa on the Midnight Stage of the Love Meets Bonds festival. PP4DAndroid runs the statically recompiled ARM64 binary directly on native Vulkan with hardware H.264 FMV decoding and Dual Ring touch coordinates verified against PS Vita (960\u00D7544)."));
             bio.setTextColor(theme.text);
             bio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
@@ -3780,13 +4147,13 @@ public class LauncherActivity extends Activity {
             }
         } else if (infoCat == 3) {
             /* PDG3 2x2 Architecture Grid */
-            detail.addView(theme.sectionHeader(this, t("ARQUITECTURA MONOCAPA", "SINGLE-LAYER ARCHITECTURE")));
+            detail.addView(theme.sectionHeader(this, t("ARQUITECTURA DEL RECOMP", "NATIVE RECOMP ARCHITECTURE")));
             detail.addView(noteText(t(
                 "Componentes nativos y traducci\u00F3n de hardware en ARM64.",
                 "Native runtime layers and hardware translation on ARM64.")));
             String[][] archItems = {
                 {
-                    t("Recompilaci\u00F3n est\u00E1tica ARM64 (Monocapa)", "ARM64 Static Recompilation (Single-Layer)"),
+                    t("Recompilaci\u00F3n nativa ARM64", "Native ARM64 Recompilation"),
                     t("Ejecuci\u00F3n nativa de libp4d.so + m\u00F3dulos ELF de FW 3.74 (libgxm_es4 / libgpu_es4) sin JIT ni emulador intermedio.",
                       "Native execution of libp4d.so + FW 3.74 ELF modules (libgxm_es4 / libgpu_es4) without JIT or emulator overhead.")
                 },

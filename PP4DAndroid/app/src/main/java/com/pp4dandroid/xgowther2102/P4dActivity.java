@@ -41,6 +41,8 @@ public class P4dActivity extends SDLActivity {
     public static native String nativeGetDebugText();
     public static native Object[] nativePollTrophyToast();
     public static native void nativeAppendLog(String tag, String msg);
+    public static native void nativeSetCheatConfig(int[] cfg);
+    public static native int nativeApplySaveCheat(int action);
 
     private boolean sessionBannerLogged = false;
 
@@ -115,6 +117,21 @@ public class P4dActivity extends SDLActivity {
         }
     }
 
+    private void pushCheatConfigToNative() {
+        try {
+            if (ini != null) nativeSetCheatConfig(ini.cheatConfigArray());
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
+    private int safeApplySaveCheat(int action) {
+        try {
+            return nativeApplySaveCheat(action);
+        } catch (UnsatisfiedLinkError ignored) {
+            return -1;
+        }
+    }
+
     private void syncSurfaceBounds() {
         if (touchOverlay == null || mSurface == null) return;
         int sw = mSurface.getWidth();
@@ -151,6 +168,14 @@ public class P4dActivity extends SDLActivity {
         ini = IniStore.loadDefault();
         DumpChecker.installJavaCrashHandler(this, ":game");
         ini.applyToEnvironment();
+        ModManager.PreparedMods pm = ModManager.prepareMergedCache(ini);
+        try {
+            if (pm != null && pm.cpkPath != null) android.system.Os.setenv("RECOMP_MOD_CPK", pm.cpkPath, true);
+            else android.system.Os.unsetenv("RECOMP_MOD_CPK");
+            if (pm != null && pm.stringsPath != null) android.system.Os.setenv("RECOMP_MOD_STRINGS", pm.stringsPath, true);
+            else android.system.Os.unsetenv("RECOMP_MOD_STRINGS");
+        } catch (Exception ignored) {
+        }
         UiSfxPlayer.init(this);
         UiSfxPlayer.setEnabled(this, ini.getInt("ui_sfx", 1) != 0);
         gpRemap = GamepadRemapper.loadRuntimeTable(this);
@@ -226,11 +251,38 @@ public class P4dActivity extends SDLActivity {
             @Override
             public void onPerfHudChanged() {
                 applyPerfHudConfig();
+        pushCheatConfigToNative();
             }
 
             @Override
             public void onOpenLayoutEditor() {
                 if (touchOverlay != null) touchOverlay.enterEditMode();
+            }
+
+            @Override
+            public void onCheatsChanged() {
+                pushCheatConfigToNative();
+            }
+
+            @Override
+            public void onApplySaveCheat(final int action) {
+                new Thread(() -> {
+                    final String bk = DumpChecker.backupSavesZip();
+                    final int res = safeApplySaveCheat(action);
+                    runOnUiThread(() -> {
+                        boolean es = ini == null || ini.isSpanish();
+                        String msg;
+                        if (res == 1) {
+                            msg = (action == 1 ? "+1,000,000 P$" : (es ? "Todo desbloqueado" : "Unlocked all"))
+                                + (bk != null ? (es ? " (backup .zip OK)" : " (backup .zip OK)") : "");
+                        } else if (res == -1) {
+                            msg = es ? "Entra al men\u00FA del juego primero (save no cargado)" : "Enter the game menu first (save not loaded)";
+                        } else {
+                            msg = es ? "Sin cambios" : "No changes";
+                        }
+                        Toast.makeText(P4dActivity.this, msg, Toast.LENGTH_LONG).show();
+                    });
+                }).start();
             }
         });
         perfHudView = new TextView(this);
@@ -264,6 +316,7 @@ public class P4dActivity extends SDLActivity {
             mLayout.addView(menuOverlay, mlp);
         }
         applyPerfHudConfig();
+        pushCheatConfigToNative();
         if (Build.VERSION.SDK_INT >= 33 && !backCallbackRegistered) {
             backCallbackRegistered = true;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -308,6 +361,7 @@ public class P4dActivity extends SDLActivity {
                     }
                 }
                 applyPerfHudConfig();
+        pushCheatConfigToNative();
                 syncSurfaceBounds();
                 return insets;
             }
@@ -628,6 +682,7 @@ public class P4dActivity extends SDLActivity {
         if (menuOverlay != null) menuOverlay.syncHudToggleLabel();
         syncGamepadAutoHide(false);
         applyPerfHudConfig();
+        pushCheatConfigToNative();
         if (ini != null && ini.getInt("root_kernel_boost", 0) != 0) {
             RootKernelBoost.applyAsync(r -> safeAppendLog("ROOT_BOOST", "apply ok=" + r.applied + " " + r.summary));
         }

@@ -57,12 +57,13 @@ Todos los archivos obligatorios deben estar dentro de `/sdcard/PP4DAndroid/` (ni
 - Reproductor integrado (*SNOWFLAKES - NARASAKI Remix*) con control de **pausa / reproducir**.
 - Accesos directos rápidos hacia configuración, controles, datos y registros.
 
-### `AJUSTES` (5 subcategorías)
+### `AJUSTES` (6 subcategorías)
 - **`GRÁFICOS`:** resolución interna (`1x` `960×544` / `2x` `1920×1088`), `Anisotropy` hasta `16x`, `FXAA 3.11`, `CAS Sharpen`, `Frames in Flight (1–3)`, `Present Mode` (`MAILBOX`/`FIFO`/`IMMEDIATE`), blending GXM y botón directo al **Glosario**.
 - **`RENDIMIENTO`:** optimizaciones de ejecución, compilación asíncrona de shaders y **`Root Kernel Boost [EXPERIMENTAL]`** (opcional vía `su -c`, apagado por defecto; ajusta temporalmente `uclamp`/`schedutil`/`sconfig`/`kgsl min_freq` solo durante el juego y restaura los valores originales al pausar o salir).
 - **`AUDIO`:** salida **AAudio**, tamaño de cola (`1–4` buffers; `2` buffers ≈ `64–68 ms` y `0` underruns) y ajuste fino de sincronización **A/V** (`-40` a `+40 ms`).
 - **`MÉTRICAS`:** activar/desactivar la barra superior de métricas (`FPS`, `ms`, `CPU`, `GPU`, `RAM`, `°C`, `Audio ms/UR`), tamaño (`PEQ | MED | GRA`), preajustes de opacidad y deslizador manual (`0–100%`).
 - **`SISTEMA`:** idioma (`AUTO | ES | EN`), tema visual, **`Estilo A` / `Estilo B`** de inicio, música de fondo del launcher, sonidos de interfaz y notificaciones de actualización.
+- **`TRUCOS`:** opciones efímeras en RAM (`No-Fail`, `Hype al Máximo`, `Fever Garantizado`, `Good = Combo`, `Todo Perfect`, `Timing`, velocidad/visibilidad de notas, ocultar HUD y `Debug Menu [EXP]`). Las acciones de guardado (`+1M P$` y `Desbloquear Todo`) se aplican en menú desde **`Quick Menu → TRUCOS`** con backup `.zip` automático de `savedata/`.
 
 ### `MANDO`
 - **Modo táctil:** `DUAL (RING)` (cambia solo al anillo de PS Vita en canción activa), `CLÁSICO`, `RING` u `OCULTO`.
@@ -74,7 +75,7 @@ Todos los archivos obligatorios deben estar dentro de `/sdcard/PP4DAndroid/` (ni
 - Muestra progreso general y filtros rápidos: **`TODOS`**, **`DESBLOQUEADOS`**, **`BLOQUEADOS`** y **`RAROS`** (Platino/Oro).
 
 ### `ARCHIVOS`
-- Lista detallada con verificación individual de cada archivo obligatorio, importación directa, extractor automático de `PSVUPDAT.PUP`, backups `.zip` de `savedata/` y visor/exportador de logs.
+- Organizado en 3 subsecciones: **`DATOS Y FW`** (verificación individual de archivos obligatorios, importación y extractor automático de `PSVUPDAT.PUP`), **`MODS (.ZIP)`** (importación, activar/desactivar, prioridad FIFO y limpieza de caché `mods_merged.cpk`) y **`SAVES Y LOGS`** (backups `.zip` de `savedata/` y visor/exportador de logs).
 
 ### `INFO` (8 subcategorías)
 - **`RESUMEN`**, **`P4: DANCING`**, **`ACTUALIZACIONES`** (comprobación en GitHub, notas **Markdown**, verificación `SHA-256` y firma oficial v2), **`ARQUITECTURA`**, **`DISPOSITIVO`**, **`CRÉDITOS`**, **`LEGAL Y LICENCIA`** y **`GLOSARIO`**.
@@ -104,11 +105,12 @@ Todos los archivos obligatorios deben estar dentro de `/sdcard/PP4DAndroid/` (ni
 - **`AJUSTES`:** cambios rápidos en vivo sin salir de la partida.
 - **`MANDO`:** cambia el modo táctil al vuelo (`DUAL (RING)`, `CLÁSICO`, `RING`, `OCULTO`) y permite ocultar incluso el botón flotante de HUD.
 - **`PERF`:** activa o desactiva la barra de métricas al instante.
+- **`TRUCOS`:** activa o desactiva los trucos efímeros durante la canción y permite aplicar **`+1M P$`** o **`Desbloquear Todo`** en el menú principal con backup `.zip` automático.
 
 ### Editor HUD en vivo (`✎`)
 1. Pulsa el icono **`✎`** en pantalla para entrar en modo edición.
 2. Arrastra o escala (`65%–160%`) los botones **`SCR`**, las 6 dianas **Ring** o los grupos **Classic** (`D-PAD`, `FACE`, `L/R`, `SEL/STA`, sticks).
-3. Pulsa **`✎`** / guardar para persistir las coordenadas normalizadas en `pp4d_android.ini` (compatibles con distintas resoluciones y relaciones de aspecto).
+3. Pulsa **`✎`** / guardar para persistir las coordenadas normalizadas en `pp4d.ini` (compatibles con distintas resoluciones y relaciones de aspecto).
 4. Cuando las métricas están activas, los botones **`✎`/`✕`** se reubican solos para no tapar la barra y vuelven al centro superior al desactivarlas.
 
 ---
