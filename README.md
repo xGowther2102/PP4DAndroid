@@ -44,9 +44,9 @@
 | Audio AAudio | Funcional | Cola `64–68 ms`, **`0` underruns** medidos en canción completa (`10 min`), ajuste A/V (`-40` a `+40 ms`). |
 | Control Dual Ring `960×544` + Editor `✎` | Funcional | Cambio automático vía `DanceProcess` (`st=11`), editor en vivo para mover/escalar (`65%–160%`) botones `SCR`, dianas Ring y grupos Classic; `✎`/`✕` se ajustan solos ante las métricas. |
 | Mandos físicos + navegación launcher | Funcional | Filtro anti-OEM, remapeo de 12 botones, preset Nintendo `A↔B/X↔Y`, prompts dinámicos (`AUTO|PS|XBOX|SWITCH`) y navegación completa del launcher (`L1/R1/L2/R2/D-Pad/sticks/A/B/START`). |
-| Launcher (6 pestañas), Verificador, Logros y Updater | Funcional | `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, verificador 100% (`EN_CLARO`/`CIFRADO`/`AUSENTE`) + importador de carpeta, `idioma AUTO`, extractor automático `PSVUPDAT.PUP`, métricas PDG3 ajustables (transparencia `0–100%` y tamaño), transiciones fluidas, glosario claro, notas Markdown y verificación de firma + `SHA-256`. |
+| Launcher (6 pestañas), Verificador, Logros y Updater | Funcional | `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, verificador con asistente guiado e importador de carpetas, `idioma AUTO`, extractor automático `PSVUPDAT.PUP`, métricas PDG3 ajustables (transparencia `0–100%` y tamaño), transiciones fluidas, glosario claro, notas Markdown y verificación de firma + `SHA-256`. |
 | `Root Kernel Boost` | Experimental | Opcional (`su -c`), apagado por defecto; ajusta `uclamp`, `schedutil`, `sconfig` y `kgsl min_freq` solo al jugar y restaura valores originales al pausar o salir. |
-| Cargador de Mods (`.zip`) | Funcional | Prioridad FIFO en `/sdcard/PP4DAndroid/mods/`; soporte dual **`v1.00 + v1.01`** (`files/` + `files_v101/`), protección automática contra conflictos con `patch.cpk` (`v1.01`) y soporte `strings_eboot.tsv` + 28 alertas `@alert:00..27`. |
+| Cargador de Mods (`.zip`) | Funcional | Prioridad FIFO en `/sdcard/PP4DAndroid/mods/`; compatible con **`v1.00` y `v1.01`** (protege automáticamente los menús de `v1.01` frente a mods antiguos) y traduce textos/avisos del juego sin tocar los archivos originales. |
 | Trucos en vivo | Funcional | Efímeros en RAM desde `AJUSTES → TRUCOS` y `Quick Menu → TRUCOS` (`No-Fail`, `Max Hype`, `Auto Fever`, `Good=Combo`, `All Perfect`, timing, velocidad/visibilidad de notas, ocultar HUD, `Debug Menu [EXP]`) y acciones de guardado con backup `.zip`. |
 | Diagnóstico y Logs | Funcional | `pp4d_perf.log` (rotación automática a `pp4d_perf.prev.log`, tope `2 MB`), `pp4d_crash.log` (Java + nativo), `pp4d_diagnostics.txt` y exportación `.zip`. |
 
@@ -114,15 +114,15 @@
 
 ### Problemas frecuentes antes de iniciar
 
-- **Sin descifrado DRM en el APK (`CIFRADO`):** el port solo acepta archivos **`EN_CLARO`**; rechaza contenedores PFS (`SCENGPFS`/`SCEIRODB`), SELF retail cifrados (`SCE\0`) y `.cpk` sin `@UTF`. **Vita3K** deja `.cpk`/`.trp`/`addcont/` en claro, pero mantiene `eboot.bin` y `sce_module/*.suprx` cifrados — prepara esos archivos en claro (ej. **VitaShell → *Open decrypted***).
-- **Región y versiones (`PCSE00764` US `v1.00` y `v1.01`):** EU (`PCSB`) y JP (`PCSG`) no están soportadas. En `v1.01` (`PCSE00764/` o separado en `patch/PCSE00764/`), **`data/patch.cpk` (`~481 MB`)** es obligatorio (`41` DLCs en `v1.01` vs `25` en `v1.00`).
-- **Verificador 100% e Importador de carpeta:** usa **`IMPORTAR CARPETA`** y **`VERIFICAR` / `REVERIFICAR`** en **`ARCHIVOS`**; los archivos cifrados se omiten automáticamente y los mal ubicados se mueven con **`MOVER AUTO`**.
-- **Mods `.zip` en `v1.01`:** usa paquetes compatibles con `v1.01` (`files_v101/`); los mods solo-`v1.00` que chocan con `patch.cpk` (`common.bin`, `custom.spr4`, `freedance.spr4`, `msg.bin`) se omiten automáticamente para evitar fallos UI en personajes DLC y vestimentas.
-- **Reportar fallos:** adjunta siempre el `.zip` exportado desde **`ARCHIVOS → SAVES Y LOGS → EXPORTAR (.ZIP)`**.
+- **Archivos cifrados:** el juego necesita una copia completamente descifrada; **la app no descifra archivos**. Si usas **Vita3K**, los datos y DLCs suelen estar listos, pero `eboot.bin` y los módulos de `sce_module/` siguen cifrados y debes prepararlos descifrados desde tu PS Vita (por ejemplo con **VitaShell → *Open decrypted***).
+- **Región y versión:** solo funciona la versión **US `PCSE00764` (`v1.00` o `v1.01`)**. Las versiones de Europa y Japón no están soportadas. Si usas la **`v1.01`**, recuerda incluir también `data/patch.cpk` (~481 MB); además desbloquea **41 DLCs** (frente a **25** en `v1.00`).
+- **Verificador e importador de carpetas:** usa **`IMPORTAR CARPETA`** y **`VERIFICAR` / `REVERIFICAR`** en **`ARCHIVOS`**. La app te dice exactamente qué archivo falta, está cifrado o quedó fuera de lugar, omite archivos cifrados al importar y puede reubicar los desordenados con **`MOVER AUTO`**.
+- **Mods en `v1.01`:** asegúrate de usar mods actualizados para `v1.01`. Si tienes un mod viejo pensado solo para `v1.00`, la app omite automáticamente las partes incompatibles para no dañar los menús de personajes DLC ni de vestimenta.
+- **Reportar un problema:** adjunta siempre el `.zip` generado desde **`ARCHIVOS → SAVES Y LOGS → EXPORTAR (.ZIP)`**.
 
 > **Tip firmware:** desde **ARCHIVOS** o el **Asistente de instalación** pulsa **`EXTRAER DESDE PSVUPDAT.PUP (AUTO)`** con tu `PSVUPDAT.PUP` / `PSP2UPDAT.PUP` retail (`3.60–3.74`; recomendada **FW 3.74 oficial**).
 >
-> **Guía completa:** consulta **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)** para el detalle técnico de cada error, tabla VitaShell vs Vita3K vs NoNpDrm, overlay `patch/PCSE00764/`, mods duales, controles y editor HUD (`✎`).
+> **Guía completa:** consulta **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)** para el detalle técnico de cada error, comparativa VitaShell vs Vita3K vs NoNpDrm, overlay `patch/PCSE00764/`, mods duales, controles y editor HUD (`✎`).
 
 ---
 
