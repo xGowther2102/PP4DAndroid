@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/SDL3-Android-1A5C9A" alt="SDL3 Android" />
 </p>
 
-> **Current version:** `v0.3.0-alpha` · **Port author:** `xGowther2102`
+> **Current version:** `v0.4.0-alpha` · **Port author:** `xGowther2102`
 
 **PP4DAndroid** is a native ARM64 recomp port (`libp4d.so`) of **Persona 4: Dancing All Night (`PCSE00764`, US)** for Android using static recompilation instead of traditional emulation, powered by **native Vulkan**, **AAudio**, hardware **H.264 FMVs** (`AMediaCodec`), a live-editable **Dual Ring (`960×544`)** touch layout, **physical gamepads**, **Trophies**, and a custom **launcher**.
 
@@ -36,7 +36,7 @@
 
 ---
 
-## Project Status (`v0.3.0-alpha`)
+## Project Status (`v0.4.0-alpha`)
 
 | Area | Status | Notes |
 | :--- | :--- | :--- |
@@ -44,9 +44,9 @@
 | AAudio | Working | `64–68 ms` queue, **`0` underruns** over full 10-min song run, A/V sync trim (`-40` to `+40 ms`). |
 | Dual Ring `960×544` + Live Editor `✎` | Working | Auto-switches via `DanceProcess` (`st=11`), live drag & resize (`65%–160%`) for `SCR`, Ring targets, and Classic groups; `✎`/`✕` auto-avoid the metrics bar. |
 | Physical gamepads + launcher nav | Working | Anti-OEM filter, 12-button remapper, Nintendo `A↔B/X↔Y` swap, dynamic prompts (`AUTO|PS|XBOX|SWITCH`), full launcher nav (`L1/R1/L2/R2/D-Pad/sticks/A/B/START`). |
-| 6-tab Launcher, Trophies & Updater | Working | `PLAY · SETTINGS · PAD · TROPHIES · FILES · INFO`, `AUTO` locale, built-in `PSVUPDAT.PUP` extractor, customizable PDG3 metrics (opacity `0–100%` + size), smooth UI transitions, plain-language glossary, Markdown release notes, cert + `SHA-256` verification. |
+| 6-tab Launcher, Verifier, Trophies & Updater | Working | `PLAY · SETTINGS · PAD · TROPHIES · FILES · INFO`, 100% verifier (`EN_CLARO`/`CIFRADO`/`AUSENTE`) + folder importer, `AUTO` locale, built-in `PSVUPDAT.PUP` extractor, customizable PDG3 metrics (opacity `0–100%` + size), smooth UI transitions, plain-language glossary, Markdown release notes, cert + `SHA-256` verification. |
 | `Root Kernel Boost` | Experimental | Opt-in (`su -c`), OFF by default; tunes `uclamp`, `schedutil`, `sconfig` and `kgsl min_freq` only while playing and restores original values on pause/exit. |
-| `.zip` Mod Loader | Working | FIFO priority under `/sdcard/PP4DAndroid/mods/`; overlays `data.cpk` without touching original dumps, supporting `strings_eboot.tsv` + 28 `@alert:00..27` dialogs. |
+| `.zip` Mod Loader | Working | FIFO priority under `/sdcard/PP4DAndroid/mods/`; dual **`v1.00 + v1.01`** support (`files/` + `files_v101/`), auto-skips conflicting `v1.00` files against `patch.cpk` (`v1.01`), plus `strings_eboot.tsv` + 28 `@alert:00..27` dialogs. |
 | Live Cheats | Working | Ephemeral in-RAM toggles from `SETTINGS → CHEATS` and `Quick Menu → CHEATS` (`No-Fail`, `Max Hype`, `Auto Fever`, `Good=Combo`, `All Perfect`, timing, note speed/visibility, hide HUD, `Debug Menu [EXP]`) plus save actions with auto `.zip` backup. |
 | Diagnostics & Logs | Working | `pp4d_perf.log` (auto-rotates to `pp4d_perf.prev.log`, `2 MB` cap), `pp4d_crash.log` (Java + native), `pp4d_diagnostics.txt`, and `.zip` export. |
 
@@ -92,13 +92,19 @@
 ```text
 /sdcard/PP4DAndroid/
 ├── PCSE00764/
-│   ├── eboot.bin
+│   ├── eboot.bin                      ← v1.00 base OR v1.01 (plaintext ELF/FSELF)
 │   ├── data/
 │   │   ├── data.cpk
-│   │   └── vita.cpk
+│   │   ├── vita.cpk
+│   │   └── patch.cpk                  ← required only when using v1.01 (~481 MB)
+│   ├── sce_module/
+│   │   ├── libc.suprx
+│   │   └── libfios2.suprx
 │   └── sce_sys/
 │       ├── param.sfo
 │       └── trophy/NPWR09381_00/TROPHY.TRP
+├── patch/PCSE00764/                   ← optional: separate v1.01 overlay without overwriting base
+├── addcont/PCSE00764/                 ← optional: decrypted DLCs (25 on v1.00 · 41 on v1.01)
 └── fw374/
     ├── libgxm_es4.suprx.elf
     └── libgpu_es4.suprx.elf
@@ -106,9 +112,17 @@
 # └── mods/   ← .zip mod packages (original dumps untouched)
 ```
 
+### Common Setup Issues
+
+- **No DRM decryption in the APK (`CIFRADO`):** the port only accepts plaintext (**`EN_CLARO`**) files; it rejects PFS containers (`SCENGPFS`/`SCEIRODB`), encrypted retail SELF (`SCE\0`), and `.cpk` files missing `@UTF`. **Vita3K** leaves `.cpk`/`.trp`/`addcont/` decrypted, but keeps `eboot.bin` and `sce_module/*.suprx` encrypted — prepare those binaries in plaintext (e.g. **VitaShell → *Open decrypted***).
+- **Region & versions (`PCSE00764` US `v1.00` & `v1.01`):** EU (`PCSB`) and JP (`PCSG`) are unsupported. On `v1.01` (`PCSE00764/` or overlaid in `patch/PCSE00764/`), **`data/patch.cpk` (`~481 MB`)** is mandatory (`41` DLCs on `v1.01` vs `25` on `v1.00`).
+- **100% Verifier & Folder Importer:** use **`IMPORT FOLDER`** and **`VERIFY` / `RE-VERIFY`** inside **`FILES`**; encrypted files are automatically skipped and misplaced files can be relocated with **`AUTO-FIX`**.
+- **`.zip` mods on `v1.01`:** use `v1.01`-aware packages (`files_v101/`); legacy `v1.00`-only mods conflicting with `patch.cpk` (`common.bin`, `custom.spr4`, `freedance.spr4`, `msg.bin`) are auto-skipped to prevent broken UI textures on DLC characters and costumes.
+- **Reporting bugs:** always attach the `.zip` exported via **`FILES → SAVES & LOGS → EXPORT (.ZIP)`**.
+
 > **Firmware tip:** Use **`EXTRACT FROM PSVUPDAT.PUP (AUTO)`** in **FILES** or the **Setup Wizard** with your retail `PSVUPDAT.PUP` / `PSP2UPDAT.PUP` (`3.60–3.74`; official **FW 3.74** recommended).
 >
-> **Launcher Guide:** see **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)** *(in Spanish)* for a step-by-step walkthrough of the 6 tabs, gamepad navigation, `Quick Menu`, `Back Dock`, and live HUD editor (`✎`).
+> **Full guide:** see **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)** *(in Spanish)* for detailed error tables, VitaShell vs Vita3K vs NoNpDrm comparison, `patch/PCSE00764/` overlay, dual mods, controls, and live HUD editor (`✎`).
 
 ---
 

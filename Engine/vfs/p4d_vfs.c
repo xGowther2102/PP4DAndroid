@@ -11,6 +11,8 @@
 #endif
 
 static char g_app0[1024];
+static char g_patch[1024];
+static char g_addcont[1024];
 static char g_root[1024];
 static int g_init;
 
@@ -43,6 +45,18 @@ static void mkdir_p(const char *path) {
 void p4d_vfs_init(const char *game_dir, const char *save_dir) {
     norm_dir(game_dir, g_app0, sizeof(g_app0));
     norm_dir(save_dir, g_root, sizeof(g_root));
+    g_patch[0] = 0;
+    g_addcont[0] = 0;
+    if (g_app0[0]) {
+        char parent[1024];
+        snprintf(parent, sizeof(parent), "%s", g_app0);
+        char *sl = strrchr(parent, '/');
+        if (sl && sl != parent) {
+            *sl = 0;
+            snprintf(g_patch, sizeof(g_patch), "%s/patch/PCSE00764", parent);
+            snprintf(g_addcont, sizeof(g_addcont), "%s/addcont/PCSE00764", parent);
+        }
+    }
     if (g_root[0]) {
         char sub[1200];
         mkdir_p(g_root);
@@ -75,12 +89,28 @@ const char *p4d_vfs_resolve(const char *p, char *out, size_t out_sz) {
     while (*rest == '/') rest++;
 
     if (dl == 4 && strncmp(p, "app0", 4) == 0) {
+        if (g_patch[0]) {
+            char cand[1200];
+            struct stat st;
+            snprintf(cand, sizeof(cand), "%s/%s", g_patch, rest);
+            if (stat(cand, &st) == 0) {
+                snprintf(out, out_sz, "%s", cand);
+                return out;
+            }
+        }
         snprintf(out, out_sz, "%s/%s", app0, rest);
     } else if (dl == 8 && strncmp(p, "addcont0", 8) == 0) {
         char cand[1200];
         struct stat st;
-        snprintf(cand, sizeof(cand), "%s/addcont0", app0);
-        if (stat(cand, &st) == 0) snprintf(out, out_sz, "%s/addcont0/%s", app0, rest);
+        if (g_addcont[0]) {
+            snprintf(cand, sizeof(cand), "%s/%s", g_addcont, rest);
+            if (stat(cand, &st) == 0) { snprintf(out, out_sz, "%s", cand); return out; }
+        }
+        snprintf(cand, sizeof(cand), "%s/addcont0/%s", app0, rest);
+        if (stat(cand, &st) == 0) { snprintf(out, out_sz, "%s", cand); return out; }
+        snprintf(cand, sizeof(cand), "%s/addcont0/%s", root, rest);
+        if (stat(cand, &st) == 0) { snprintf(out, out_sz, "%s", cand); return out; }
+        if (g_addcont[0] && stat(g_addcont, &st) == 0) snprintf(out, out_sz, "%s/%s", g_addcont, rest);
         else snprintf(out, out_sz, "%s/addcont0/%s", root, rest);
     } else if (colon && (!slash || colon < slash)) {
         snprintf(out, out_sz, "%s/%.*s/%s", root, dl, p, rest);

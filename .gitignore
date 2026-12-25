@@ -16,6 +16,7 @@ eboot.bin
 
 # Código recompilado / módulos generados desde el juego
 Engine/game/
+Engine/game_v101/
 Engine/modules/
 
 # Llaves de firma y APKs empaquetados

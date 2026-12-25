@@ -19,12 +19,15 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class ModManager {
@@ -38,6 +41,13 @@ public final class ModManager {
     private static final long TOC_OFFSET = 0x800L;
     private static final String CPK_TVERS = "CPKFBSTD1.49.10, DLL3.20.00";
     private static final int STREAM_BUF = 64 * 1024;
+    private static final Set<String> V101_PATCH_SENSITIVE_FILES = Collections.unmodifiableSet(
+        new HashSet<>(Arrays.asList(
+            "mainmenu/common.bin",
+            "mainmenu/custom.spr4",
+            "mainmenu/freedance.spr4",
+            "data/msg.bin"
+        )));
 
     public static final class ModInfo {
         public final File zipFile;
@@ -49,6 +59,10 @@ public final class ModManager {
         public String author;
         public String description;
         public int fileCount;
+        public int fileCountV101;
+        public boolean supportsV100 = true;
+        public boolean supportsV101 = false;
+        public boolean hasV101PatchConflict = false;
         public boolean hasStrings;
         public boolean hasPatchCpk;
         public boolean enabled;
@@ -180,6 +194,9 @@ public final class ModManager {
 
     private static ModInfo readModInfo(File zipFile) {
         ModInfo info = new ModInfo(zipFile);
+        boolean declaresV101 = false;
+        Set<String> v100Sens = new HashSet<>();
+        Set<String> v101Sens = new HashSet<>();
         try (ZipFile zf = new ZipFile(zipFile)) {
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
@@ -196,13 +213,39 @@ public final class ModManager {
                         info.version = o.optString("version", info.version);
                         info.author = o.optString("author", "");
                         info.description = o.optString("description", "");
+                        JSONArray gvs = o.optJSONArray("game_versions");
+                        if (gvs != null && gvs.length() > 0) {
+                            boolean saw100 = false;
+                            for (int i = 0; i < gvs.length(); i++) {
+                                String gv = gvs.optString(i, "").trim();
+                                if ("1.00".equals(gv)) saw100 = true;
+                                if ("1.01".equals(gv)) declaresV101 = true;
+                            }
+                            info.supportsV100 = saw100 || !declaresV101;
+                            if (declaresV101) info.supportsV101 = true;
+                        }
                     }
-                } else if ("strings_eboot.tsv".equalsIgnoreCase(n)) {
+                } else if ("strings_eboot.tsv".equalsIgnoreCase(n) || "strings_eboot_v101.tsv".equalsIgnoreCase(n)) {
                     info.hasStrings = true;
                 } else if ("patch.cpk".equalsIgnoreCase(n)) {
                     info.hasPatchCpk = true;
+                } else if (n.startsWith("files_v101/") && n.length() > 11) {
+                    info.fileCountV101++;
+                    info.supportsV101 = true;
+                    String relL = n.substring(11).toLowerCase(Locale.ROOT);
+                    if (V101_PATCH_SENSITIVE_FILES.contains(relL)) v101Sens.add(relL);
                 } else if (n.startsWith("files/") && n.length() > 6) {
                     info.fileCount++;
+                    String relL = n.substring(6).toLowerCase(Locale.ROOT);
+                    if (V101_PATCH_SENSITIVE_FILES.contains(relL)) v100Sens.add(relL);
+                }
+            }
+            if (!declaresV101) {
+                for (String s : v100Sens) {
+                    if (!v101Sens.contains(s)) {
+                        info.hasV101PatchConflict = true;
+                        break;
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -314,8 +357,9 @@ public final class ModManager {
         }
         if (!CACHE_DIR.exists()) CACHE_DIR.mkdirs();
 
+        final boolean isV101 = DumpChecker.inspect().isV101;
         StringBuilder sigSb = new StringBuilder();
-        sigSb.append("v2|");
+        sigSb.append("v3|").append(isV101 ? "v101|" : "v100|");
         for (ModInfo m : active) {
             sigSb.append(m.fileName).append(':').append(m.zipSizeBytes)
                  .append(':').append(m.zipFile.lastModified()).append('|');
@@ -336,6 +380,8 @@ public final class ModManager {
         ZipSource directPatchCpk = null;
 
         for (ModInfo m : active) {
+            LinkedHashMap<String, ZipSource> modV101 = new LinkedHashMap<>();
+            LinkedHashMap<String, ZipSource> modBase = new LinkedHashMap<>();
             try (ZipFile zf = new ZipFile(m.zipFile)) {
                 Enumeration<? extends ZipEntry> en = zf.entries();
                 while (en.hasMoreElements()) {
@@ -343,11 +389,17 @@ public final class ModManager {
                     if (ze.isDirectory()) continue;
                     String n = ze.getName().replace('\\', '/');
                     if (isUnsafeZipPath(n)) continue;
-                    if (n.startsWith("files/") && n.length() > 6) {
-                        String rel = n.substring(6);
-                        if (!mergedFiles.containsKey(rel)) {
+                    if (isV101 && n.startsWith("files_v101/") && n.length() > 11) {
+                        String rel = n.substring(11);
+                        if (!modV101.containsKey(rel)) {
                             long sz = computeEntrySize(zf, ze);
-                            mergedFiles.put(rel, new ZipSource(m.zipFile, ze.getName(), sz));
+                            modV101.put(rel, new ZipSource(m.zipFile, ze.getName(), sz));
+                        }
+                    } else if (n.startsWith("files/") && n.length() > 6) {
+                        String rel = n.substring(6);
+                        if (!modBase.containsKey(rel)) {
+                            long sz = computeEntrySize(zf, ze);
+                            modBase.put(rel, new ZipSource(m.zipFile, ze.getName(), sz));
                         }
                     } else if ("patch.cpk".equalsIgnoreCase(n) && active.size() == 1 && directPatchCpk == null) {
                         long sz = computeEntrySize(zf, ze);
@@ -355,6 +407,21 @@ public final class ModManager {
                     }
                 }
             } catch (Exception ignored) {
+            }
+            for (Map.Entry<String, ZipSource> e : modV101.entrySet()) {
+                if (!mergedFiles.containsKey(e.getKey())) {
+                    mergedFiles.put(e.getKey(), e.getValue());
+                }
+            }
+            for (Map.Entry<String, ZipSource> e : modBase.entrySet()) {
+                String rel = e.getKey();
+                if (modV101.containsKey(rel)) continue;
+                if (isV101 && !m.supportsV101 && V101_PATCH_SENSITIVE_FILES.contains(rel.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                if (!mergedFiles.containsKey(rel)) {
+                    mergedFiles.put(rel, e.getValue());
+                }
             }
         }
 
@@ -364,7 +431,12 @@ public final class ModManager {
         for (int i = active.size() - 1; i >= 0; i--) {
             ModInfo m = active.get(i);
             try (ZipFile zf = new ZipFile(m.zipFile)) {
-                ZipEntry ze = zf.getEntry("strings_eboot.tsv");
+                ZipEntry ze = null;
+                if (isV101) {
+                    ZipEntry z101 = zf.getEntry("strings_eboot_v101.tsv");
+                    if (z101 != null && !z101.isDirectory()) ze = z101;
+                }
+                if (ze == null) ze = zf.getEntry("strings_eboot.tsv");
                 if (ze != null && !ze.isDirectory()) {
                     byte[] data = readEntryBytes(zf, ze, 8 * 1024 * 1024);
                     if (data != null) {

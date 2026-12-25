@@ -20,6 +20,7 @@
 #include "commondlg.h"
 #include "savedlg.h"
 #include "settings.h"
+#include "p4d_vfs.h"
 
 /* ---- common dialogs: one that was opened finishes at once with an OK result, as if the player
  * confirmed it; each kind has its own state (a dialog never opened reports NONE). The save-data
@@ -54,10 +55,34 @@ static void h_net_dlg_result(Cpu *c) {
  * did. Answered "nothing new to accept" (kind 2): there is no PSN to show terms for. */
 static void h_eula_dlg_result(Cpu *c) { if (A0) { for (int i = 0; i < 0x2c; i += 4) WR32(A0 + i, 0); WR32(A0 + 4, 2); } RET(0); }
 static void h_zero(Cpu *c) { RET(0); }
-static void h_drm_open(Cpu *c) {   /* every add-on licensed; RECOMP_NP_LOG names the ones the game asks for (Killzone's Botzone: P000000000001957) */
-	static int log = -1; if (log < 0) log = getenv("RECOMP_NP_LOG") != 0;
-	if (log && A0) { char id[18]; memcpy(id, G(A0), 17); id[17] = 0; fprintf(stderr, "    np: add-on licence %s -> licensed\n", id); }
-	RET(0);
+static void h_drm_open(Cpu *c) {
+	if (!A0) { RET(0x80100602u); return; }
+	char id[32];
+	const uint8_t *src = G(A0);
+	size_t n = 0;
+	while (n < 17 && src[n]) { id[n] = (char)src[n]; n++; }
+	id[n] = '\0';
+	if (!n) { RET(0x80100602u); return; }
+
+	char vpath[128], hpath[1200];
+	struct stat st;
+	snprintf(vpath, sizeof(vpath), "addcont0:/%s", id);
+	p4d_vfs_resolve(vpath, hpath, sizeof(hpath));
+	if (stat(hpath, &st) == 0) {
+		fprintf(stderr, "    [DLC] addcont licensed: %s -> %s\n", id, hpath);
+		RET(0);
+		return;
+	}
+	if (strncmp(id, "ADDCONT", 7) != 0) {
+		snprintf(vpath, sizeof(vpath), "addcont0:/ADDCONT%s", id);
+		p4d_vfs_resolve(vpath, hpath, sizeof(hpath));
+		if (stat(hpath, &st) == 0) {
+			fprintf(stderr, "    [DLC] addcont licensed: %s -> %s\n", id, hpath);
+			RET(0);
+			return;
+		}
+	}
+	RET(0x80100602u);
 }
 static void h_is_game(Cpu *c) { RET(1); }
 

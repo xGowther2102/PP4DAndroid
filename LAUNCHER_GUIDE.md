@@ -23,17 +23,59 @@ Todos los archivos obligatorios deben estar dentro de `/sdcard/PP4DAndroid/` (ni
 ```text
 /sdcard/PP4DAndroid/
 ├── PCSE00764/
-│   ├── eboot.bin
+│   ├── eboot.bin                      ← v1.00 base O v1.01 (ELF/FSELF descifrado)
 │   ├── data/
 │   │   ├── data.cpk
-│   │   └── vita.cpk
+│   │   ├── vita.cpk
+│   │   └── patch.cpk                  ← obligatorio solo si usas v1.01 (~481 MB)
+│   ├── sce_module/
+│   │   ├── libc.suprx
+│   │   └── libfios2.suprx
 │   └── sce_sys/
 │       ├── param.sfo
 │       └── trophy/NPWR09381_00/TROPHY.TRP
+├── patch/PCSE00764/                   ← opcional: update v1.01 separado sin sobrescribir la base
+├── addcont/PCSE00764/                 ← opcional: DLCs descifrados (25 en v1.00 · 41 en v1.01)
 └── fw374/
     ├── libgxm_es4.suprx.elf
     └── libgpu_es4.suprx.elf
 ```
+
+> **Importante:** solo se admite **US `PCSE00764` v1.00 y v1.01** en claro (`EN_CLARO`). **PP4DAndroid NO descifra contenido DRM ni incluye claves.** Las regiones EU (`PCSB`) y JP (`PCSG`) no están soportadas.
+
+### Comparativa de origen del dump (VitaShell vs Vita3K vs NoNpDrm/PFS)
+
+| Origen | `data.cpk` / `vita.cpk` / `patch.cpk` / `TROPHY.TRP` / `addcont/` | `eboot.bin` / `sce_module/*.suprx` | ¿Listo para `PP4DAndroid`? |
+| :--- | :--- | :--- | :--- |
+| **VitaShell → *Open decrypted*** (PS Vita) | `EN_CLARO` (`CPK+@UTF` / `TRP`) | `EN_CLARO` (`ELF32` o `FSELF`) | **Sí** |
+| **Vita3K** (`ux0/app/PCSE00764/`) | `EN_CLARO` (`CPK+@UTF` / `TRP`) | **`CIFRADO` (`SCE\0` SELF retail)** | **Parcial** (faltan binarios en claro) |
+| **NoNpDrm / PFS sin abrir** (`sce_pfs/files.db`) | **`CIFRADO`** (`SCENGPFS` / `SCEIRODB` / sin `@UTF`) | **`CIFRADO`** | **No** (se omite al importar) |
+
+### Versiones `v1.00` vs `v1.01`, overlay `patch/PCSE00764/` y DLCs
+
+- **`v1.00` base:** coloca el dump base en `/sdcard/PP4DAndroid/PCSE00764/`. Soporta hasta **25 DLCs** descifrados en `addcont/PCSE00764/`.
+- **`v1.01` fusionado en `PCSE00764/`:** si reemplazas `PCSE00764/eboot.bin` por `v1.01`, **`PCSE00764/data/patch.cpk` (~481 MB)** pasa a ser obligatorio.
+- **`v1.01` como overlay separado (recomendado):** conserva la base `v1.00` en `PCSE00764/` y coloca los archivos `v1.01` (`eboot.bin`, `data/patch.cpk`, `sce_sys/param.sfo`) en **`/sdcard/PP4DAndroid/patch/PCSE00764/`**. El port (`libp4d_v101.so`) y el verificador dan prioridad automática a `patch/PCSE00764/`.
+- **DLCs exclusivos de `v1.01`:** 16 DLCs (p. ej. `ADDCONTDLCD00000`–`00007`, `00009`–`0000B`, `00012`–`00014`, `00016`, `DLCF00016`) requieren **`v1.01` + `data/patch.cpk`**. En `v1.00` el verificador avisa con `WARN`.
+- **Desfase `param.sfo` vs `eboot.bin`:** `param.sfo v01.01` + `eboot.bin v1.00` genera `WARN` (mezcla inconsistente); `eboot.bin v1.01` en `patch/` sobre `param.sfo v01.00` base sí está permitido.
+
+### Verificador 100% e Importador de carpeta (`IMPORTAR CARPETA` / `REVERIFICAR`)
+
+- **3 estados claros por archivo:**
+  - **`EN_CLARO` (`OK`):** cabecera, nombre de módulo `SceModuleInfo`, `e_entry`, cotas `PT_LOAD` y tamaño mínimo verificados.
+  - **`CIFRADO` (rojo):** detecta contenedores PFS (`SCENGPFS`, `SCEIRODB`), SELF retail cifrados (`SCE\0` sin `ELF` en `hdr_len`), `.cpk` sin `@UTF` o magics `NoNpDrm/PFS`. Muestra guía paso a paso para preparar la copia propia en claro antes de re-importar.
+  - **`AUSENTE` (rojo):** falta un archivo obligatorio (o falta permiso `MANAGE_EXTERNAL_STORAGE`).
+  - **`WARN` (ámbar):** archivo **`EN_CLARO`** pero truncado, con versión/región incompatible (`e_entry` o `TITLE_ID != PCSE00764`), módulo incorrecto o desfase de versión (`param.sfo` / DLCs `v1.01`).
+- **Qué valida exactamente el Asistente de Verificación (`VERIFICAR` / `REVERIFICAR`):**
+  - `eboot.bin`: `ELF32`/`FSELF`, `e_type=0xFE04`, `e_machine=0x28`, `SceModuleInfo = xrd722_psp2_master`, `PT_LOAD` íntegros, `e_entry` + `PT_LOAD[0].filesz` (`v1.00` o `v1.01`).
+  - `libc.suprx` (`SceLibc`), `libfios2.suprx` (`SceLibFios2`), `libgxm_es4.suprx.elf` (`SceGxm`) y `libgpu_es4.suprx.elf` (`SceGpuEs4User`).
+  - `data.cpk` (`>= 1.80 GB`), `vita.cpk` (`>= 1.50 GB`) y `patch.cpk` (`>= 500 MB`, en `v1.01`): `CPK ` en `0x00` + `@UTF` en `0x10` + mínimo anti-truncado.
+  - `TROPHY.TRP`: magic `DC A2 4D 00`, `00 00 00 2B` en `0x10` y `>= 3 MB`.
+  - `param.sfo`: `\0PSF`, `TITLE_ID = PCSE00764`, `APP_VER = 01.00` o `01.01` y cruce con `eboot.bin`.
+  - `sce_pfs/{files,unicv,icv}.db`: alerta si existen marcadores `SCENGPFS` / `SCEIRODB`.
+  - `addcont/PCSE00764/`: cuenta cada DLC válido (`CPK+@UTF`), separa cifrados y detecta DLCs exclusivos de `v1.01`.
+- **Importador de carpeta (`IMPORTAR CARPETA`):** escanea la carpeta elegida (`File` rápido o SAF `DocumentsContract`), enruta automáticamente `eboot.bin` `v1.01` / `patch/` a `patch/PCSE00764/`, **`ADDCONT*/*.cpk`** a `addcont/PCSE00764/` y módulos FW a `fw374/`. Valida las cabeceras **antes de copiar** y omite cualquier archivo `CIFRADO` (`SCENGPFS`, `SCEIRODB`, `SCE\0`, `.cpk` sin `@UTF`).
+- **Archivos mal ubicados (`MOVER AUTO`):** si dejaste archivos en otra subcarpeta dentro de `/sdcard/PP4DAndroid/` (profundidad `<= 3`), el asistente ofrece **`MOVER AUTO`** para reubicarlos sin sobrescribir archivos ya válidos.
 
 ### Extraer firmware automáticamente (`PSVUPDAT.PUP`)
 
@@ -75,7 +117,11 @@ Todos los archivos obligatorios deben estar dentro de `/sdcard/PP4DAndroid/` (ni
 - Muestra progreso general y filtros rápidos: **`TODOS`**, **`DESBLOQUEADOS`**, **`BLOQUEADOS`** y **`RAROS`** (Platino/Oro).
 
 ### `ARCHIVOS`
-- Organizado en 3 subsecciones: **`DATOS Y FW`** (verificación individual de archivos obligatorios, importación y extractor automático de `PSVUPDAT.PUP`), **`MODS (.ZIP)`** (importación, activar/desactivar, prioridad FIFO y limpieza de caché `mods_merged.cpk`) y **`SAVES Y LOGS`** (backups `.zip` de `savedata/` y visor/exportador de logs).
+- Organizado en 3 subsecciones: **`DATOS Y FW`** (verificador 100% `VERIFICAR` / `REVERIFICAR`, **`IMPORTAR CARPETA`**, importación individual, `ASISTENTE` y extractor automático de `PSVUPDAT.PUP`), **`MODS (.ZIP)`** (importación, activar/desactivar, prioridad FIFO y limpieza de caché `mods_merged.cpk`) y **`SAVES Y LOGS`** (backups `.zip` de `savedata/` y visor/exportador de logs).
+- **Mods duales `v1.00 + v1.01` (`ModManager`):**
+  - Un paquete `.zip` puede incluir **`files/`** (base `v1.00`) y **`files_v101/`** (archivos reconstruidos sobre `patch.cpk` `v1.01`, más `strings_eboot_v101.tsv` opcional), declarando `"game_versions": ["1.00", "1.01"]` en `mod.json`.
+  - La caché (`mods_cache.sig`) se etiqueta como **`v3|v100|`** o **`v3|v101|`** y se reconstruye automáticamente si cambias de versión del juego.
+  - En la tarjeta de cada mod se muestra el badge **`v1.00+v1.01`** o **`v1.00`**. Si activas un mod antiguo **solo-`v1.00`** mientras corres **`v1.01`**, el cargador **omite automáticamente** los 4 archivos sensibles de `patch.cpk` (`mainmenu/common.bin`, `mainmenu/custom.spr4`, `mainmenu/freedance.spr4`, `data/msg.bin`) y muestra un aviso amarillo para evitar fallos de texturas UI en personajes DLC y vestimentas.
 
 ### `INFO` (8 subcategorías)
 - **`RESUMEN`**, **`P4: DANCING`**, **`ACTUALIZACIONES`** (comprobación en GitHub, notas **Markdown**, verificación `SHA-256` y firma oficial v2), **`ARQUITECTURA`**, **`DISPOSITIVO`**, **`CRÉDITOS`**, **`LEGAL Y LICENCIA`** y **`GLOSARIO`**.
@@ -133,9 +179,20 @@ Todos los archivos obligatorios deben estar dentro de `/sdcard/PP4DAndroid/` (ni
 
 ---
 
-## 7. Solución rápida de problemas
+## 7. Solución detallada de problemas
 
-- **Faltan archivos / no habilita `JUGAR`:** revisa **`ARCHIVOS`**; confirma que todos los archivos de `PCSE00764/` y `fw374/` estén en verde (ninguno es opcional).
-- **Audio adelantado o atrasado respecto al ritmo:** ajusta el valor **A/V** (`-40` a `+40 ms`) en **`AJUSTES → AUDIO`**. Para estabilidad sin cortes usa `2` buffers.
-- **Tirones la primera vez en una canción:** ocurre al compilar shaders nuevos; el caché `shader_cache/recipes.txt` los reutiliza en ejecuciones siguientes.
-- **Cierre o fallo visual:** abre **`ARCHIVOS`**, exporta los logs en `.zip` (`pp4d_perf.log`, `pp4d_perf.prev.log`, `pp4d_crash.log`, `pp4d_diagnostics.txt`) y adjúntalos al reportar un issue en GitHub.
+| Síntoma / Etiqueta | Causa exacta | Solución |
+| :--- | :--- | :--- |
+| **`CIFRADO: SCENGPFS / SCEIRODB`** | La carpeta proviene de un dump PFS/NoNpDrm sin abrir (`sce_pfs/files.db`, `unicv.db`, `icv.db`). | Exporta tu propia copia legal en claro (p. ej. **VitaShell → *Open decrypted***), re-importa con **`IMPORTAR CARPETA`** y pulsa **`REVERIFICAR`**. |
+| **`CIFRADO: SCE\0 SELF`** | Binario (`eboot.bin` o `*.suprx`) cifrado como SELF retail — típico de **`Vita3K`**. | Sustituye `eboot.bin`, `libc.suprx` y `libfios2.suprx` por copias `ELF32`/`FSELF` en claro (VitaShell *Open decrypted*). |
+| **`CIFRADO: CPK sin @UTF`** / `NoNpDrm/PFS` | Archivo `.cpk` o DLC aún cifrado o corrupto (sin `@UTF` en `0x10`). | Re-exporta ese `.cpk` o DLC en claro desde tu copia original y pulsa **`REVERIFICAR`**. |
+| **`WARN: versión/región incompatible`** | `eboot.bin` (`e_entry` / `load0`) o `param.sfo` no corresponde a **`PCSE00764` US `v1.00`/`v1.01`** (p. ej. EU/JP). | Usa exclusivamente **`PCSE00764` US `v1.00` o `v1.01`**. Incluye el `sha` mostrado en el asistente si reportas una variante. |
+| **`WARN: desfase param.sfo v01.01 + eboot v1.00`** | Mezcla de `param.sfo` del update con `eboot.bin` base `v1.00`. | Usa `eboot.bin v1.00` con `param.sfo v01.00`, o completa el overlay `v1.01` (`eboot.bin` + `data/patch.cpk`) en `patch/PCSE00764/`. |
+| **`WARN: archivo truncado`** | Copia incompleta (`PT_LOAD` fuera de límites, `data.cpk < 1.80 GB`, `vita.cpk < 1.50 GB`, `patch.cpk < 500 MB`, `TROPHY.TRP < 3 MB`). | Vuelve a copiar el archivo afectado verificando espacio libre en `/sdcard/PP4DAndroid/`. |
+| **`WARN: DLCs requieren v1.01`** | Hay DLCs de los 16 exclusivos de `v1.01` sobre una instalación base `v1.00`. | Añade el overlay `v1.01` (`eboot.bin` + `data/patch.cpk`) en `patch/PCSE00764/` para habilitar los 41 DLCs. |
+| **Archivos mal ubicados** | Hay archivos duplicados o fuera de ruta dentro de `/sdcard/PP4DAndroid/` (p. ej. en una subcarpeta temporal). | Pulsa **`MOVER AUTO`** en el Asistente de Verificación o elimina las copias sobrantes. |
+| **Texturas UI rotas en personajes DLC o vestimenta** | Un mod `.zip` solo-`v1.00` está sobrescribiendo `common.bin`, `custom.spr4`, `freedance.spr4` o `msg.bin` bajo `v1.01`. | Actualiza el mod a una versión con **`files_v101/`** (badge `v1.00+v1.01`) o desactívalo en **`ARCHIVOS → MODS (.ZIP)`** y pulsa **`LIMPIAR CACHÉ`**. |
+| **Faltan archivos / no habilita `JUGAR`** | Algún archivo obligatorio o permiso está en `AUSENTE` o `CIFRADO`. | Abre **`ARCHIVOS → VERIFICAR`**, sigue **`SOLUCIONES GUIADAS`** y confirma **`100% VERIFICADO`**. |
+| **Audio adelantado o atrasado respecto al ritmo** | Latencia de salida o Bluetooth. | Ajusta **A/V** (`-40` a `+40 ms`) en **`AJUSTES → AUDIO`**. Para estabilidad sin cortes usa `2` buffers (`3` si hay underruns). |
+| **Tirones la primera vez en una canción** | Compilación inicial de shaders nuevos. | Es normal en la primera pasada; conserva **`shader_cache/recipes.txt`** para evitar recompilaciones. |
+| **Cierre inesperado o fallo visual** | Crash nativo/Java o incompatibilidad de driver. | Abre **`ARCHIVOS → SAVES Y LOGS → EXPORTAR (.ZIP)`** (`pp4d_perf.log`, `pp4d_perf.prev.log`, `pp4d_crash.log`, `pp4d_crash.prev.log`, `pp4d_diagnostics.txt`, `pp4d.ini`) y adjúntalo al issue en GitHub. |

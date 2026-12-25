@@ -380,7 +380,7 @@ public class P4dActivity extends SDLActivity {
     }
 
     private void logSessionBannerOnce() {
-        String ver = "0.2.0-alpha";
+        String ver = BuildConfig.VERSION_NAME;
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}

@@ -13,9 +13,10 @@ set_target_properties(SDL3::SDL3 PROPERTIES
 
 get_filename_component(P4D_ENGINE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../Engine" ABSOLUTE)
 
-file(GLOB GAME_SRCS "${P4D_ENGINE}/game/*.c")
+file(GLOB GAME_V100_SRCS "${P4D_ENGINE}/game/*.c")
+file(GLOB GAME_V101_SRCS "${P4D_ENGINE}/game_v101/*.c")
 file(GLOB MOD_SRCS "${P4D_ENGINE}/modules/*.c")
-file(GLOB CORE_SRCS "${P4D_ENGINE}/runtime/core/*.c") # includes mods.c, cheats.c
+file(GLOB CORE_SRCS "${P4D_ENGINE}/runtime/core/*.c") # includes mods.c, cheats.c, p4d_version.c
 file(GLOB GFX_SRCS "${P4D_ENGINE}/runtime/gfx/*.c")
 file(GLOB AUDIO_SRCS "${P4D_ENGINE}/runtime/audio/*.c")
 file(GLOB MEDIA_SRCS "${P4D_ENGINE}/runtime/media/*.c")
@@ -26,7 +27,6 @@ file(GLOB STUB_SRCS "${P4D_ENGINE}/runtime/stubs/*.c")
 file(GLOB ATRAC9_SRCS "${P4D_ENGINE}/third_party/libatrac9/*.c")
 
 add_library(p4d SHARED
-    ${GAME_SRCS}
     ${MOD_SRCS}
     "${P4D_ENGINE}/loader/p4d_loader.c"
     "${P4D_ENGINE}/vfs/p4d_vfs.c"
@@ -75,7 +75,32 @@ target_link_libraries(p4d PRIVATE
     SDL3::SDL3
     mediandk
     z
+    dl
     log
     android
     m
 )
+
+add_library(p4d_v100 SHARED ${GAME_V100_SRCS})
+target_include_directories(p4d_v100 PRIVATE
+    "${P4D_ENGINE}"
+    "${P4D_ENGINE}/include"
+    "${P4D_ENGINE}/game"
+    "${P4D_ENGINE}/runtime/core"
+    "${P4D_ENGINE}/runtime/platform"
+)
+target_compile_definitions(p4d_v100 PRIVATE _FILE_OFFSET_BITS=64)
+target_compile_options(p4d_v100 PRIVATE -O2 -ffp-contract=off -w)
+target_link_libraries(p4d_v100 PRIVATE p4d)
+
+add_library(p4d_v101 SHARED ${GAME_V101_SRCS})
+target_include_directories(p4d_v101 PRIVATE
+    "${P4D_ENGINE}"
+    "${P4D_ENGINE}/include"
+    "${P4D_ENGINE}/game_v101"
+    "${P4D_ENGINE}/runtime/core"
+    "${P4D_ENGINE}/runtime/platform"
+)
+target_compile_definitions(p4d_v101 PRIVATE _FILE_OFFSET_BITS=64)
+target_compile_options(p4d_v101 PRIVATE -O2 -ffp-contract=off -w)
+target_link_libraries(p4d_v101 PRIVATE p4d)

@@ -30,4 +30,7 @@ typedef struct {
 
 int p4d_load_modules(const P4dModuleSpec *specs, size_t count, const P4dLoaderSink *sink);
 
+/* Returns e_entry (offset from PT_LOAD[0]) of the loaded eboot.bin (e.g. 0x222588 v1.00, 0x2290bc v1.01). */
+uint32_t p4d_loader_game_e_entry(void);
+
 #endif

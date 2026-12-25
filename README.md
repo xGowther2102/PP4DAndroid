@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/SDL3-Android-1A5C9A" alt="SDL3 Android" />
 </p>
 
-> **Versión actual:** `v0.3.0-alpha` · **Creador del port:** `xGowther2102`
+> **Versión actual:** `v0.4.0-alpha` · **Creador del port:** `xGowther2102`
 
 **PP4DAndroid** es un port nativo recompilado (`libp4d.so`) de **Persona 4: Dancing All Night (`PCSE00764`, US)** para Android ARM64 mediante recompilación estática en lugar de emulación tradicional, con **Vulkan nativo**, **audio AAudio**, cinemáticas **H.264** (`AMediaCodec`), control táctil **Dual Ring (`960×544`)** editable en vivo, soporte amplio de **mandos físicos**, sistema de **Logros** y **launcher propio**.
 
@@ -36,7 +36,7 @@
 
 ---
 
-## Estado del proyecto (`v0.3.0-alpha`)
+## Estado del proyecto (`v0.4.0-alpha`)
 
 | Área | Estado | Notas |
 | :--- | :--- | :--- |
@@ -44,9 +44,9 @@
 | Audio AAudio | Funcional | Cola `64–68 ms`, **`0` underruns** medidos en canción completa (`10 min`), ajuste A/V (`-40` a `+40 ms`). |
 | Control Dual Ring `960×544` + Editor `✎` | Funcional | Cambio automático vía `DanceProcess` (`st=11`), editor en vivo para mover/escalar (`65%–160%`) botones `SCR`, dianas Ring y grupos Classic; `✎`/`✕` se ajustan solos ante las métricas. |
 | Mandos físicos + navegación launcher | Funcional | Filtro anti-OEM, remapeo de 12 botones, preset Nintendo `A↔B/X↔Y`, prompts dinámicos (`AUTO|PS|XBOX|SWITCH`) y navegación completa del launcher (`L1/R1/L2/R2/D-Pad/sticks/A/B/START`). |
-| Launcher (6 pestañas), Logros y Updater | Funcional | `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, `idioma AUTO`, extractor automático `PSVUPDAT.PUP`, métricas PDG3 ajustables (transparencia `0–100%` y tamaño), transiciones fluidas, glosario claro, notas Markdown y verificación de firma + `SHA-256`. |
+| Launcher (6 pestañas), Verificador, Logros y Updater | Funcional | `JUGAR · AJUSTES · MANDO · LOGROS · ARCHIVOS · INFO`, verificador 100% (`EN_CLARO`/`CIFRADO`/`AUSENTE`) + importador de carpeta, `idioma AUTO`, extractor automático `PSVUPDAT.PUP`, métricas PDG3 ajustables (transparencia `0–100%` y tamaño), transiciones fluidas, glosario claro, notas Markdown y verificación de firma + `SHA-256`. |
 | `Root Kernel Boost` | Experimental | Opcional (`su -c`), apagado por defecto; ajusta `uclamp`, `schedutil`, `sconfig` y `kgsl min_freq` solo al jugar y restaura valores originales al pausar o salir. |
-| Cargador de Mods (`.zip`) | Funcional | Prioridad FIFO en `/sdcard/PP4DAndroid/mods/`; superpone `data.cpk` sin tocar dumps originales y admite `strings_eboot.tsv` + 28 alertas `@alert:00..27`. |
+| Cargador de Mods (`.zip`) | Funcional | Prioridad FIFO en `/sdcard/PP4DAndroid/mods/`; soporte dual **`v1.00 + v1.01`** (`files/` + `files_v101/`), protección automática contra conflictos con `patch.cpk` (`v1.01`) y soporte `strings_eboot.tsv` + 28 alertas `@alert:00..27`. |
 | Trucos en vivo | Funcional | Efímeros en RAM desde `AJUSTES → TRUCOS` y `Quick Menu → TRUCOS` (`No-Fail`, `Max Hype`, `Auto Fever`, `Good=Combo`, `All Perfect`, timing, velocidad/visibilidad de notas, ocultar HUD, `Debug Menu [EXP]`) y acciones de guardado con backup `.zip`. |
 | Diagnóstico y Logs | Funcional | `pp4d_perf.log` (rotación automática a `pp4d_perf.prev.log`, tope `2 MB`), `pp4d_crash.log` (Java + nativo), `pp4d_diagnostics.txt` y exportación `.zip`. |
 
@@ -92,13 +92,19 @@
 ```text
 /sdcard/PP4DAndroid/
 ├── PCSE00764/
-│   ├── eboot.bin
+│   ├── eboot.bin                      ← v1.00 base O v1.01 (ELF/FSELF descifrado)
 │   ├── data/
 │   │   ├── data.cpk
-│   │   └── vita.cpk
+│   │   ├── vita.cpk
+│   │   └── patch.cpk                  ← obligatorio solo si usas v1.01 (~481 MB)
+│   ├── sce_module/
+│   │   ├── libc.suprx
+│   │   └── libfios2.suprx
 │   └── sce_sys/
 │       ├── param.sfo
 │       └── trophy/NPWR09381_00/TROPHY.TRP
+├── patch/PCSE00764/                   ← opcional: update v1.01 separado sin sobrescribir la base
+├── addcont/PCSE00764/                 ← opcional: DLCs descifrados (25 en v1.00 · 41 en v1.01)
 └── fw374/
     ├── libgxm_es4.suprx.elf
     └── libgpu_es4.suprx.elf
@@ -106,9 +112,17 @@
 # └── mods/   ← paquetes .zip de mods (sin modificar dumps originales)
 ```
 
-> **Tip firmware:** No necesitas extraer los `.suprx.elf` manualmente. Desde **ARCHIVOS** o el **Asistente de instalación** pulsa **`EXTRAER DESDE PSVUPDAT.PUP (AUTO)`** y selecciona tu `PSVUPDAT.PUP` / `PSP2UPDAT.PUP` retail (`3.60–3.74`; recomendada **FW 3.74 oficial**).
+### Problemas frecuentes antes de iniciar
+
+- **Sin descifrado DRM en el APK (`CIFRADO`):** el port solo acepta archivos **`EN_CLARO`**; rechaza contenedores PFS (`SCENGPFS`/`SCEIRODB`), SELF retail cifrados (`SCE\0`) y `.cpk` sin `@UTF`. **Vita3K** deja `.cpk`/`.trp`/`addcont/` en claro, pero mantiene `eboot.bin` y `sce_module/*.suprx` cifrados — prepara esos archivos en claro (ej. **VitaShell → *Open decrypted***).
+- **Región y versiones (`PCSE00764` US `v1.00` y `v1.01`):** EU (`PCSB`) y JP (`PCSG`) no están soportadas. En `v1.01` (`PCSE00764/` o separado en `patch/PCSE00764/`), **`data/patch.cpk` (`~481 MB`)** es obligatorio (`41` DLCs en `v1.01` vs `25` en `v1.00`).
+- **Verificador 100% e Importador de carpeta:** usa **`IMPORTAR CARPETA`** y **`VERIFICAR` / `REVERIFICAR`** en **`ARCHIVOS`**; los archivos cifrados se omiten automáticamente y los mal ubicados se mueven con **`MOVER AUTO`**.
+- **Mods `.zip` en `v1.01`:** usa paquetes compatibles con `v1.01` (`files_v101/`); los mods solo-`v1.00` que chocan con `patch.cpk` (`common.bin`, `custom.spr4`, `freedance.spr4`, `msg.bin`) se omiten automáticamente para evitar fallos UI en personajes DLC y vestimentas.
+- **Reportar fallos:** adjunta siempre el `.zip` exportado desde **`ARCHIVOS → SAVES Y LOGS → EXPORTAR (.ZIP)`**.
+
+> **Tip firmware:** desde **ARCHIVOS** o el **Asistente de instalación** pulsa **`EXTRAER DESDE PSVUPDAT.PUP (AUTO)`** con tu `PSVUPDAT.PUP` / `PSP2UPDAT.PUP` retail (`3.60–3.74`; recomendada **FW 3.74 oficial**).
 >
-> **Guía del Launcher:** consulta **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)** para instrucciones paso a paso sobre las 6 pestañas, navegación con mando, `Quick Menu`, `Back Dock` y el editor HUD (`✎`).
+> **Guía completa:** consulta **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)** para el detalle técnico de cada error, tabla VitaShell vs Vita3K vs NoNpDrm, overlay `patch/PCSE00764/`, mods duales, controles y editor HUD (`✎`).
 
 ---
 

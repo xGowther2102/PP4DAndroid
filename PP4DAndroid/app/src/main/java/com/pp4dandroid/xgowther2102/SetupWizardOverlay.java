@@ -22,6 +22,7 @@ public final class SetupWizardOverlay extends FrameLayout {
         void onRequestStoragePerm();
         void onCreateFolders();
         void onImportFile(int reqCode);
+        default void onImportFolder() {}
         void onImportPup();
         void onRunDeepVerify();
         void onLaunchGame();
@@ -37,6 +38,10 @@ public final class SetupWizardOverlay extends FrameLayout {
     public static final int REQ_IMPORT_PUP       = 4005;
     public static final int REQ_IMPORT_VITA_CPK  = 4006;
     public static final int REQ_IMPORT_PARAM_SFO = 4007;
+    public static final int REQ_IMPORT_LIBC      = 4008;
+    public static final int REQ_IMPORT_LIBFIOS2  = 4009;
+    public static final int REQ_IMPORT_PATCH_CPK = 4010;
+    public static final int REQ_IMPORT_FOLDER    = 4011;
 
     private final Callbacks cb;
     private int step = 0;
@@ -70,6 +75,10 @@ public final class SetupWizardOverlay extends FrameLayout {
         return getVisibility() == VISIBLE;
     }
 
+    public int getStep() {
+        return step;
+    }
+
     public void setSafeInsets(int l, int t, int r, int b) {
         insetL = l;
         insetT = t;
@@ -99,9 +108,17 @@ public final class SetupWizardOverlay extends FrameLayout {
 
     public void openAtFirstMissing() {
         DumpChecker dc = DumpChecker.inspect();
+        boolean gameOk = dc.ebootStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.cpkStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.vitaCpkStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.paramSfoStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.libcStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.libfios2Status == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean fwOk = dc.gxmStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.gpuStatus == DumpChecker.IntegrityItem.STATUS_OK;
         if (!dc.hasStoragePerm) open(0);
-        else if (!dc.hasEboot || !dc.hasCpk || !dc.hasVitaCpk || !dc.hasParamSfo) open(1);
-        else if (!dc.hasGxm || !dc.hasGpu) open(2);
+        else if (!gameOk) open(1);
+        else if (!fwOk) open(2);
         else open(3);
     }
 
@@ -147,7 +164,7 @@ public final class SetupWizardOverlay extends FrameLayout {
         hdrTxt.addView(title);
 
         TextView sub = new TextView(ctx);
-        sub.setText("PP4DAndroid v0.3.0-alpha \u00B7 PCSE00764 + FW 3.74 \u00B7 " + IniStore.BASE_DIR);
+        sub.setText("PP4DAndroid v" + BuildConfig.VERSION_NAME + " \u00B7 PCSE00764 v1.00/v1.01 + FW 3.74 \u00B7 " + IniStore.BASE_DIR);
         sub.setTextColor(th.textMuted);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
         sub.setTypeface(Typeface.MONOSPACE);
@@ -206,7 +223,7 @@ public final class SetupWizardOverlay extends FrameLayout {
         });
         bar.addView(backBtn);
 
-        TextView verifyBtn = th.actionButton(ctx, t("VERIFICAR", "REFRESH"), false);
+        TextView verifyBtn = th.actionButton(ctx, t("REVERIFICAR", "RE-VERIFY"), false);
         verifyBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
         verifyBtn.setOnClickListener(v -> {
             UiSfxPlayer.play(ctx, UiSfxPlayer.Sfx.MOVE);
@@ -249,10 +266,18 @@ public final class SetupWizardOverlay extends FrameLayout {
         DumpChecker dc = DumpChecker.inspect();
         setBackgroundColor(Color.argb(248, Color.red(th.bg), Color.green(th.bg), Color.blue(th.bg)));
 
+        boolean gameStepOk = dc.ebootStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.cpkStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.vitaCpkStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.paramSfoStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.libcStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.libfios2Status == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean fwStepOk = dc.gxmStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.gpuStatus == DumpChecker.IntegrityItem.STATUS_OK;
         boolean[] done = {
             dc.hasStoragePerm,
-            dc.hasEboot && dc.hasCpk && dc.hasVitaCpk && dc.hasParamSfo,
-            dc.hasGxm && dc.hasGpu,
+            gameStepOk,
+            fwStepOk,
             dc.allReady
         };
         String[] labels = {
@@ -312,7 +337,9 @@ public final class SetupWizardOverlay extends FrameLayout {
         }
         statusTv.setText(dc.allReady
             ? t("Todo listo para iniciar Persona 4: Dancing All Night.", "All required files verified. Ready to dance!")
-            : t("Completa los pasos marcados para iniciar el juego.", "Complete pending steps before launching."));
+            : (dc.hasAnyWarn
+                ? t("Se detectaron archivos cifrados o incompatibles (WARN). Revisa el detalle.", "Encrypted or incompatible files detected (WARN). Check details.")
+                : t("Completa los pasos marcados para iniciar el juego.", "Complete pending steps before launching.")));
         statusTv.setTextColor(dc.allReady ? th.ok : th.warn);
     }
 
@@ -339,17 +366,30 @@ public final class SetupWizardOverlay extends FrameLayout {
     }
 
     private void addStatusLine(LinearLayout parent, PersonaTheme th, boolean ok, boolean optional, String title, String detail) {
+        addStatusLineEx(parent, th, ok ? DumpChecker.IntegrityItem.STATUS_OK : DumpChecker.IntegrityItem.STATUS_MISSING,
+            optional, title, detail);
+    }
+
+    private void addStatusLineEx(LinearLayout parent, PersonaTheme th, int status, boolean optional, String title, String detail) {
         Context ctx = getContext();
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(4), 0, dp(4));
 
-        String tag = ok ? "OK" : (optional ? "OPC" : t("FALTA", "MISS"));
-        int fg = ok ? th.ok : (optional ? th.accent2 : th.warn);
-        int bg = ok ? Color.parseColor("#112D20") : (optional ? Color.parseColor("#0D2630") : Color.parseColor("#3B2B0C"));
+        boolean isOk = status == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean isWarn = status == DumpChecker.IntegrityItem.STATUS_WARN;
+        boolean isEnc = detail != null && (detail.contains("CIFRADO") || detail.contains("Encrypted")
+            || detail.contains("Cifrado") || detail.contains("SCE\\0") || detail.contains("SCENGPFS")
+            || detail.contains("SCEIRODB"));
+        String tag = isOk ? "OK" : (isEnc ? t("CIFRADO", "ENCRYPT") : (isWarn ? "WARN" : (optional ? t("OPC", "OPT") : t("AUSENTE", "MISSING"))));
+        int fg = isOk ? th.ok : (isEnc ? th.err : (isWarn ? th.warn : (optional ? th.accent2 : th.err)));
+        int bg = isOk ? Color.parseColor("#112D20")
+            : (isEnc ? Color.parseColor("#35141A")
+                : (isWarn ? Color.parseColor("#3B2B0C")
+                    : (optional ? Color.parseColor("#0D2630") : Color.parseColor("#35141A"))));
         TextView badge = th.badge(ctx, tag, bg, fg, fg);
-        row.addView(badge, new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(badge, new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout txt = new LinearLayout(ctx);
         txt.setOrientation(LinearLayout.VERTICAL);
@@ -363,7 +403,7 @@ public final class SetupWizardOverlay extends FrameLayout {
         txt.addView(k);
         TextView d = new TextView(ctx);
         d.setText(detail);
-        d.setTextColor(th.textMuted);
+        d.setTextColor(isWarn ? th.warn : th.textMuted);
         d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         d.setTypeface(Typeface.MONOSPACE);
         txt.addView(d);
@@ -408,34 +448,107 @@ public final class SetupWizardOverlay extends FrameLayout {
         c.addView(row, rlp);
     }
 
+    private String statusDetail(boolean exists, long bytes, int status, String missingText, String warnHint) {
+        if (!exists) return missingText;
+        if (status == DumpChecker.IntegrityItem.STATUS_WARN) {
+            return DumpChecker.fmtBytes(bytes) + " \u00B7 " + warnHint;
+        }
+        return DumpChecker.fmtBytes(bytes);
+    }
+
     private void buildStepGame(DumpChecker dc, PersonaTheme th) {
-        boolean gameOk = dc.hasEboot && dc.hasCpk && dc.hasVitaCpk && dc.hasParamSfo;
-        LinearLayout c = card(th, gameOk ? th.ok : th.accent);
-        c.addView(th.sectionHeader(getContext(), t("PASO 2 \u00B7 JUEGO PCSE00764 (US)", "STEP 2 \u00B7 GAME DUMP PCSE00764 (US)")));
+        boolean ebootOk = dc.ebootStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean cpkOk = dc.cpkStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean vitaOk = dc.vitaCpkStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean sfoOk = dc.paramSfoStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean libcOk = dc.libcStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean fiosOk = dc.libfios2Status == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean gameOk = ebootOk && cpkOk && vitaOk && sfoOk && libcOk && fiosOk;
+        LinearLayout c = card(th, gameOk ? th.ok : (dc.hasAnyWarn ? th.warn : th.accent));
+        c.addView(th.sectionHeader(getContext(), t("PASO 2 \u00B7 JUEGO PCSE00764 (US v1.00 / v1.01)", "STEP 2 \u00B7 GAME DUMP PCSE00764 (US v1.00 / v1.01)")));
         addDesc(c, th, t(
-            "Copia tu dump legal descifrado completo de Persona 4: Dancing All Night (US) dentro de /sdcard/PP4DAndroid/PCSE00764/ o importa cada archivo obligatorio aqu\u00ED.",
-            "Copy your complete legal decrypted Persona 4: Dancing All Night (US) dump to /sdcard/PP4DAndroid/PCSE00764/ or import each required file below."));
-        addStatusLine(c, th, dc.hasEboot, false, "eboot.bin",
-            dc.hasEboot ? DumpChecker.fmtBytes(dc.ebootBytes) : "PCSE00764/eboot.bin (~4.6 MB)");
-        addStatusLine(c, th, dc.hasCpk, false, "data/data.cpk",
-            dc.hasCpk ? DumpChecker.fmtBytes(dc.cpkBytes) : "PCSE00764/data/data.cpk (~1.7 GB)");
-        addStatusLine(c, th, dc.hasVitaCpk, false, "data/vita.cpk",
-            dc.hasVitaCpk ? DumpChecker.fmtBytes(dc.vitaCpkBytes) : "PCSE00764/data/vita.cpk (~1.4 GB)");
-        addStatusLine(c, th, dc.hasParamSfo, false, "sce_sys/param.sfo",
-            dc.hasParamSfo ? DumpChecker.fmtBytes(dc.paramSfoBytes) : "PCSE00764/sce_sys/param.sfo (~1.3 KB)");
+            "Copia tu dump legal DESCIFRADO (ELF/FSELF en claro: VitaShell Open decrypted; Vita3K deja .cpk/.trp en claro pero eboot.bin/.suprx siguen siendo SELF cifrado) de Persona 4: Dancing All Night US PCSE00764 v1.00 o v1.01 (si usas v1.01 incluye data/patch.cpk).",
+            "Copy your legal DECRYPTED dump (plaintext ELF/FSELF: VitaShell Open decrypted; Vita3K leaves .cpk/.trp decrypted but eboot.bin/.suprx remain encrypted SELF) of Persona 4: Dancing All Night US PCSE00764 v1.00 or v1.01 (v1.01 requires data/patch.cpk)."));
+        TextView folderBtn = th.actionButton(getContext(), t("IMPORTAR CARPETA (AUTO)", "IMPORT FOLDER (AUTO)"), !gameOk);
+        folderBtn.setOnClickListener(v -> {
+            UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
+            cb.onImportFolder();
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.bottomMargin = dp(6);
+        c.addView(folderBtn, flp);
+        String encWarn = t("CIFRADO — requiere copia en claro", "ENCRYPTED — requires plaintext copy");
+        if (dc.hasEncryptedHint || dc.dlcEncryptedCount > 0 || dc.hasPfsContainer) {
+            LinearLayout encBox = new LinearLayout(getContext());
+            encBox.setOrientation(LinearLayout.VERTICAL);
+            encBox.setBackground(th.topAccentBorderBox(getContext(), Color.parseColor("#2B1418"), th.err, th.err, 2.5f));
+            encBox.setPadding(dp(12), dp(8), dp(12), dp(8));
+            TextView et = new TextView(getContext());
+            et.setText(t("CONTENIDO CIFRADO DETECTADO", "ENCRYPTED CONTENT DETECTED"));
+            et.setTextColor(th.err);
+            et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.6f);
+            et.setTypeface(PersonaTheme.fontExtraBold(getContext()));
+            encBox.addView(et);
+            TextView ed = new TextView(getContext());
+            ed.setText(DumpChecker.buildEncryptedGuideText(dc.encryptedFileDetails, dc.hasPfsContainer, cb.isSpanish()));
+            ed.setTextColor(th.textMuted);
+            ed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+            ed.setTypeface(PersonaTheme.fontRegular(getContext()));
+            ed.setPadding(0, dp(4), 0, dp(6));
+            encBox.addView(ed);
+            TextView detBtn = th.actionButton(getContext(), t("VER DETALLE", "VIEW DETAILS"), false);
+            detBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.4f);
+            detBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            detBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
+                cb.onRunDeepVerify();
+            });
+            encBox.addView(detBtn);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            elp.bottomMargin = dp(8);
+            c.addView(encBox, elp);
+        }
+        addStatusLineEx(c, th, dc.ebootStatus, false, "eboot.bin",
+            statusDetail(dc.hasEboot, dc.ebootBytes, dc.ebootStatus,
+                "AUSENTE · PCSE00764/eboot.bin (~4.62 MB v1.00 / ~4.65 MB v1.01)",
+                dc.hasWrongEbootVersion ? t("EN_CLARO · versi\u00F3n incompatible (v1.00/v1.01)", "PLAINTEXT · wrong version (v1.00/v1.01)") : encWarn));
+        addStatusLineEx(c, th, dc.cpkStatus, false, "data/data.cpk",
+            statusDetail(dc.hasCpk, dc.cpkBytes, dc.cpkStatus, "AUSENTE · PCSE00764/data/data.cpk (~1.69 GB)", encWarn));
+        if (dc.isV101 || dc.hasPatchCpk) {
+            addStatusLineEx(c, th, dc.patchCpkStatus, false, "data/patch.cpk",
+                statusDetail(dc.hasPatchCpk, dc.patchCpkBytes, dc.patchCpkStatus, "AUSENTE · patch/PCSE00764/data/patch.cpk (~481 MB)", encWarn));
+        }
+        addStatusLineEx(c, th, dc.vitaCpkStatus, false, "data/vita.cpk",
+            statusDetail(dc.hasVitaCpk, dc.vitaCpkBytes, dc.vitaCpkStatus, "AUSENTE · PCSE00764/data/vita.cpk (~1.42 GB)", encWarn));
+        addStatusLineEx(c, th, dc.paramSfoStatus, false, "sce_sys/param.sfo",
+            statusDetail(dc.hasParamSfo, dc.paramSfoBytes, dc.paramSfoStatus, "AUSENTE · PCSE00764/sce_sys/param.sfo (~1.3 KB)", encWarn));
+        addStatusLineEx(c, th, dc.libcStatus, false, "sce_module/libc.suprx",
+            statusDetail(dc.hasLibc, dc.libcBytes, dc.libcStatus, "AUSENTE · PCSE00764/sce_module/libc.suprx (~395 KB)", encWarn));
+        addStatusLineEx(c, th, dc.libfios2Status, false, "sce_module/libfios2.suprx",
+            statusDetail(dc.hasLibfios2, dc.libfios2Bytes, dc.libfios2Status, "AUSENTE · PCSE00764/sce_module/libfios2.suprx (~235 KB)", encWarn));
+        addStatusLineEx(c, th,
+            dc.dlcEncryptedCount > 0 ? DumpChecker.IntegrityItem.STATUS_WARN
+                : (dc.dlcCount > 0 ? DumpChecker.IntegrityItem.STATUS_OK : DumpChecker.IntegrityItem.STATUS_OPTIONAL),
+            true, "DLCs (addcont)",
+            dc.dlcEncryptedCount > 0
+                ? (dc.dlcCount + " EN_CLARO \u00B7 " + dc.dlcEncryptedCount + t(" CIFRADO(s)", " ENCRYPTED"))
+                : (dc.dlcCount > 0 ? (dc.dlcCount + t(" EN_CLARO (CPK+@UTF)", " PLAINTEXT (CPK+@UTF)"))
+                    : t("AUSENTE (opcional)", "MISSING (optional)")));
 
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.topMargin = dp(8);
-        TextView b1 = th.actionButton(getContext(), t("IMPORTAR eboot.bin", "IMPORT eboot.bin"), !dc.hasEboot);
+        TextView b1 = th.actionButton(getContext(), t("IMPORTAR eboot.bin", "IMPORT eboot.bin"), !ebootOk);
         b1.setOnClickListener(v -> {
             UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
             cb.onImportFile(REQ_IMPORT_EBOOT);
         });
         row.addView(b1);
-        TextView b2 = th.actionButton(getContext(), t("IMPORTAR data.cpk", "IMPORT data.cpk"), dc.hasEboot && !dc.hasCpk);
+        TextView b2 = th.actionButton(getContext(), t("IMPORTAR data.cpk", "IMPORT data.cpk"), ebootOk && !cpkOk);
         b2.setOnClickListener(v -> {
             UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
             cb.onImportFile(REQ_IMPORT_CPK);
@@ -451,13 +564,13 @@ public final class SetupWizardOverlay extends FrameLayout {
         LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp2.topMargin = dp(6);
-        TextView b3 = th.actionButton(getContext(), t("IMPORTAR vita.cpk", "IMPORT vita.cpk"), dc.hasEboot && dc.hasCpk && !dc.hasVitaCpk);
+        TextView b3 = th.actionButton(getContext(), t("IMPORTAR vita.cpk", "IMPORT vita.cpk"), ebootOk && cpkOk && !vitaOk);
         b3.setOnClickListener(v -> {
             UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
             cb.onImportFile(REQ_IMPORT_VITA_CPK);
         });
         row2.addView(b3);
-        TextView b4 = th.actionButton(getContext(), t("IMPORTAR param.sfo", "IMPORT param.sfo"), dc.hasEboot && dc.hasCpk && dc.hasVitaCpk && !dc.hasParamSfo);
+        TextView b4 = th.actionButton(getContext(), t("IMPORTAR param.sfo", "IMPORT param.sfo"), ebootOk && cpkOk && vitaOk && !sfoOk);
         b4.setOnClickListener(v -> {
             UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
             cb.onImportFile(REQ_IMPORT_PARAM_SFO);
@@ -467,18 +580,43 @@ public final class SetupWizardOverlay extends FrameLayout {
         l4.leftMargin = dp(8);
         row2.addView(b4, l4);
         c.addView(row2, rlp2);
+
+        LinearLayout row3 = new LinearLayout(getContext());
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp3 = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp3.topMargin = dp(6);
+        TextView b5 = th.actionButton(getContext(), t("IMPORTAR libc.suprx", "IMPORT libc.suprx"), !libcOk && ebootOk && cpkOk && vitaOk && sfoOk);
+        b5.setOnClickListener(v -> {
+            UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
+            cb.onImportFile(REQ_IMPORT_LIBC);
+        });
+        row3.addView(b5);
+        TextView b6 = th.actionButton(getContext(), t("IMPORTAR libfios2.suprx", "IMPORT libfios2.suprx"), !fiosOk && libcOk && ebootOk && cpkOk && vitaOk && sfoOk);
+        b6.setOnClickListener(v -> {
+            UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
+            cb.onImportFile(REQ_IMPORT_LIBFIOS2);
+        });
+        LinearLayout.LayoutParams l6 = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        l6.leftMargin = dp(8);
+        row3.addView(b6, l6);
+        c.addView(row3, rlp3);
     }
 
     private void buildStepFw(DumpChecker dc, PersonaTheme th) {
-        LinearLayout c = card(th, (dc.hasGxm && dc.hasGpu) ? th.ok : th.accent);
+        boolean gxmOk = dc.gxmStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean gpuOk = dc.gpuStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        LinearLayout c = card(th, (gxmOk && gpuOk) ? th.ok : th.accent);
         c.addView(th.sectionHeader(getContext(), t("PASO 3 \u00B7 M\u00D3DULOS FIRMWARE PS VITA", "STEP 3 \u00B7 PS VITA FIRMWARE MODULES")));
         addDesc(c, th, t(
             "PP4DAndroid utiliza las librer\u00EDas ELF originales de GPU/GXM de tu firmware PS Vita en /sdcard/PP4DAndroid/fw374/. Puedes importar el archivo completo PSVUPDAT.PUP (o PSP2UPDAT.PUP) y la app extraer\u00E1 autom\u00E1ticamente solo los 2 m\u00F3dulos necesarios.\n\nVersiones compatibles: FW 3.74 oficial (recomendada y verificada). El extractor soporta PUP retail 3.60\u20133.74.",
             "PP4DAndroid uses the original GPU/GXM ELF modules from your PS Vita firmware inside /sdcard/PP4DAndroid/fw374/. Import your full PSVUPDAT.PUP (or PSP2UPDAT.PUP) file and the app automatically extracts just the 2 required modules.\n\nCompatible versions: Official FW 3.74 (recommended & verified). Extractor supports retail PUP 3.60\u20133.74."));
-        addStatusLine(c, th, dc.hasGxm, false, "libgxm_es4.suprx.elf",
-            dc.hasGxm ? DumpChecker.fmtBytes(dc.gxmBytes) : "fw374/libgxm_es4.suprx.elf (~149 KB)");
-        addStatusLine(c, th, dc.hasGpu, false, "libgpu_es4.suprx.elf",
-            dc.hasGpu ? DumpChecker.fmtBytes(dc.gpuBytes) : "fw374/libgpu_es4.suprx.elf (~11 KB)");
+        String encWarn = t("Cifrado/inv\u00E1lido — extrae desde PUP", "Encrypted/invalid — extract from PUP");
+        addStatusLineEx(c, th, dc.gxmStatus, false, "libgxm_es4.suprx.elf",
+            statusDetail(dc.hasGxm, dc.gxmBytes, dc.gxmStatus, "fw374/libgxm_es4.suprx.elf (~149 KB)", encWarn));
+        addStatusLineEx(c, th, dc.gpuStatus, false, "libgpu_es4.suprx.elf",
+            statusDetail(dc.hasGpu, dc.gpuBytes, dc.gpuStatus, "fw374/libgpu_es4.suprx.elf (~11 KB)", encWarn));
 
         LinearLayout pupRow = new LinearLayout(getContext());
         pupRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -486,7 +624,7 @@ public final class SetupWizardOverlay extends FrameLayout {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prlp.topMargin = dp(8);
         TextView pupBtn = th.actionButton(getContext(),
-            t("IMPORTAR PSVUPDAT.PUP (AUTOM\u00C1TICO)", "IMPORT PSVUPDAT.PUP (AUTO EXTRACT)"), !(dc.hasGxm && dc.hasGpu));
+            t("IMPORTAR PSVUPDAT.PUP (AUTOM\u00C1TICO)", "IMPORT PSVUPDAT.PUP (AUTO EXTRACT)"), !(gxmOk && gpuOk));
         pupBtn.setOnClickListener(v -> {
             UiSfxPlayer.play(getContext(), UiSfxPlayer.Sfx.CONFIRM);
             cb.onImportPup();
@@ -518,13 +656,33 @@ public final class SetupWizardOverlay extends FrameLayout {
     }
 
     private void buildStepReady(DumpChecker dc, PersonaTheme th) {
+        boolean gameOk = dc.ebootStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.cpkStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.vitaCpkStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.paramSfoStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.libcStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.libfios2Status == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean gameWarn = dc.ebootStatus == DumpChecker.IntegrityItem.STATUS_WARN
+            || dc.cpkStatus == DumpChecker.IntegrityItem.STATUS_WARN
+            || dc.vitaCpkStatus == DumpChecker.IntegrityItem.STATUS_WARN
+            || dc.paramSfoStatus == DumpChecker.IntegrityItem.STATUS_WARN
+            || dc.libcStatus == DumpChecker.IntegrityItem.STATUS_WARN
+            || dc.libfios2Status == DumpChecker.IntegrityItem.STATUS_WARN;
+        boolean fwOk = dc.gxmStatus == DumpChecker.IntegrityItem.STATUS_OK
+            && dc.gpuStatus == DumpChecker.IntegrityItem.STATUS_OK;
+        boolean fwWarn = dc.gxmStatus == DumpChecker.IntegrityItem.STATUS_WARN
+            || dc.gpuStatus == DumpChecker.IntegrityItem.STATUS_WARN;
         LinearLayout c = card(th, dc.allReady ? th.ok : th.warn);
         c.addView(th.sectionHeader(getContext(), t("PASO 4 \u00B7 VERIFICACI\u00D3N FINAL", "STEP 4 \u00B7 FINAL CHECK")));
         addStatusLine(c, th, dc.hasStoragePerm, false, t("Permiso almacenamiento", "Storage permission"), IniStore.BASE_DIR);
-        addStatusLine(c, th, dc.hasEboot && dc.hasCpk && dc.hasVitaCpk && dc.hasParamSfo, false, "PCSE00764",
+        addStatusLineEx(c, th,
+            gameOk ? DumpChecker.IntegrityItem.STATUS_OK : (gameWarn ? DumpChecker.IntegrityItem.STATUS_WARN : DumpChecker.IntegrityItem.STATUS_MISSING),
+            false, dc.isV101 ? "PCSE00764 (v1.01)" : "PCSE00764 (v1.00)",
             DumpChecker.fmtBytes(dc.ebootBytes) + " + " + DumpChecker.fmtBytes(dc.cpkBytes)
-                + " + " + DumpChecker.fmtBytes(dc.vitaCpkBytes) + " + sfo");
-        addStatusLine(c, th, dc.hasGxm && dc.hasGpu, false, "FW 3.74 ELF",
+                + " + " + DumpChecker.fmtBytes(dc.vitaCpkBytes) + " + sfo + sce_module");
+        addStatusLineEx(c, th,
+            fwOk ? DumpChecker.IntegrityItem.STATUS_OK : (fwWarn ? DumpChecker.IntegrityItem.STATUS_WARN : DumpChecker.IntegrityItem.STATUS_MISSING),
+            false, "FW 3.74 ELF",
             DumpChecker.fmtBytes(dc.gxmBytes) + " + " + DumpChecker.fmtBytes(dc.gpuBytes));
         addStatusLine(c, th, dc.recipeLines > 0, true, "Shader Cache",
             dc.recipeLines + " " + t("recetas", "recipes") + " (" + DumpChecker.fmtBytes(dc.shaderCacheBytes) + ")");

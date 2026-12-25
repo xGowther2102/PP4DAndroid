@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define P4D_VAR_SLOT 0x1000u
 #define P4D_MAX_SEGS 32
@@ -299,6 +300,33 @@ static void apply_guestfix(LoadedMod *m) {
     }
 }
 
+static uint32_t g_game_e_entry = 0;
+
+uint32_t p4d_loader_game_e_entry(void) {
+    return g_game_e_entry;
+}
+
+static int file_exists_r(const char *path) {
+    struct stat st;
+    return path && stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static void derive_patch_dir(const char *game_dir, char *out, size_t out_sz) {
+    char tmp[1024];
+    snprintf(tmp, sizeof(tmp), "%s", game_dir);
+    size_t n = strlen(tmp);
+    while (n > 1 && (tmp[n - 1] == '/' || tmp[n - 1] == '\\')) tmp[--n] = '\0';
+    char *sl = strrchr(tmp, '/');
+    char *bs = strrchr(tmp, '\\');
+    if (bs && (!sl || bs > sl)) sl = bs;
+    if (sl && sl != tmp) {
+        *sl = '\0';
+        snprintf(out, out_sz, "%s/patch/PCSE00764", tmp);
+    } else {
+        out[0] = '\0';
+    }
+}
+
 static int parse_mod(LoadedMod *m, const P4dModuleSpec *spec) {
     memset(m, 0, sizeof(*m));
     snprintf(m->path, sizeof(m->path), "%s", spec->path);
@@ -328,6 +356,7 @@ static int parse_mod(LoadedMod *m, const P4dModuleSpec *spec) {
     }
 
     uint32_t e_entry = rd32(m->elf + 0x18);
+    if (!m->is_module) g_game_e_entry = e_entry;
     uint32_t e_phoff = rd32(m->elf + 0x1c);
     uint16_t phent = rd16(m->elf + 0x2a);
     uint16_t phnum = rd16(m->elf + 0x2c);
@@ -586,12 +615,28 @@ out:
 
 int p4d_load_all(const char *game_dir, const char *fw_dir, const P4dLoaderSink *sink) {
     if (!game_dir || !fw_dir || !sink) return -1;
+    char patch_dir[1024];
+    derive_patch_dir(game_dir, patch_dir, sizeof(patch_dir));
+
     char p_eboot[1024], p_libc[1024], p_gxm[1024], p_gpu[1024], p_fios[1024];
+    char cand[1152];
     snprintf(p_eboot, sizeof(p_eboot), "%s/eboot.bin", game_dir);
     snprintf(p_libc, sizeof(p_libc), "%s/sce_module/libc.suprx", game_dir);
     snprintf(p_gxm, sizeof(p_gxm), "%s/libgxm_es4.suprx.elf", fw_dir);
     snprintf(p_gpu, sizeof(p_gpu), "%s/libgpu_es4.suprx.elf", fw_dir);
     snprintf(p_fios, sizeof(p_fios), "%s/sce_module/libfios2.suprx", game_dir);
+
+    if (patch_dir[0]) {
+        snprintf(cand, sizeof(cand), "%s/eboot.bin", patch_dir);
+        if (file_exists_r(cand)) {
+            snprintf(p_eboot, sizeof(p_eboot), "%s", cand);
+            fprintf(stderr, "p4d_loader: using patch eboot.bin from %s\n", p_eboot);
+        }
+        snprintf(cand, sizeof(cand), "%s/sce_module/libc.suprx", patch_dir);
+        if (file_exists_r(cand)) snprintf(p_libc, sizeof(p_libc), "%s", cand);
+        snprintf(cand, sizeof(cand), "%s/sce_module/libfios2.suprx", patch_dir);
+        if (file_exists_r(cand)) snprintf(p_fios, sizeof(p_fios), "%s", cand);
+    }
 
     const P4dModuleSpec specs[5] = {
         { p_eboot, 0x81000000u, 0xfff00000u, 0 },

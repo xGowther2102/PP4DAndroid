@@ -88,6 +88,10 @@ const char *host_path_str(const char *p, char *buf, size_t n) {
 				const char *mp = p4d_mods_cpk_path();
 				if (mp) { snprintf(buf, n, "%s", mp); return buf; }
 			}
+			if (p4d_r) {
+				p4d_vfs_resolve(p, buf, n);
+				return buf;
+			}
 			snprintf(buf, n, "%s/%s", host_app0(), rest); keep = strlen(host_app0());
 		}
 		else if (dl == 8 && !strncmp(p, "addcont0", 8) && p4d_r) {

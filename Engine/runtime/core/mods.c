@@ -5,9 +5,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "mods.h"
+#include "p4d_version.h"
 
 extern uint32_t guest_alloc(uint32_t size, uint32_t align);
-extern void fn_8110f60c(Cpu *c);
+extern GuestFn guest_lookup(uint32_t a);
 
 typedef struct ModStrEntry {
     char *orig;
@@ -166,9 +167,13 @@ static void load_strings_once(void) {
 static void patch_eboot_alerts_once(void) {
     static int patched = 0;
     if (patched || g_alert_count == 0) return;
-    if (RD32(0x8127ad38u) != 0x8127a59cu || RD32(0x8127ad3cu) != 2u || RD32(0x8127ae10u) != 0x8127ad10u) {
-        fprintf(stderr, "[MODS] Alert table signature mismatch (got %08x/%u/%08x), skipping\n",
-                RD32(0x8127ad38u), RD32(0x8127ad3cu), RD32(0x8127ae10u));
+    const P4dVersionAddrs *va_cfg = p4d_version_addrs();
+    if (RD32(va_cfg->alert_tbl) != va_cfg->alert_sig0 ||
+        RD32(va_cfg->alert_tbl + 4u) != 2u ||
+        RD32(va_cfg->alert_tbl + 27u * 8u) != va_cfg->alert_sig27) {
+        fprintf(stderr, "[MODS] Alert table signature mismatch at %08x (got %08x/%u/%08x), skipping\n",
+                va_cfg->alert_tbl, RD32(va_cfg->alert_tbl), RD32(va_cfg->alert_tbl + 4u),
+                RD32(va_cfg->alert_tbl + 27u * 8u));
         return;
     }
     uint32_t n_patched = 0;
@@ -176,7 +181,7 @@ static void patch_eboot_alerts_once(void) {
         if (!g_alert_bytes[i]) continue;
         uint32_t va = guest_alloc(g_alert_lens[i] + 1u, 16u);
         memcpy(G(va), g_alert_bytes[i], g_alert_lens[i] + 1u);
-        WR32(0x8127ad38u + i * 8u, va);
+        WR32(va_cfg->alert_tbl + i * 8u, va);
         n_patched++;
     }
     patched = 1;
@@ -207,7 +212,8 @@ void p4d_mods_bind_cpk(Cpu *c) {
     c->r[2] = 0;
     c->r[3] = 0;
     c->stop = 0;
-    fn_8110f60c(c);
+    GuestFn bind_fn = guest_lookup(p4d_version_addrs()->bind_cpk_fn);
+    if (bind_fn) bind_fn(c);
     uint32_t bind_id = c->r[0];
 
     fprintf(stderr, "[MODS] CriFsBinder_BindCpk(%s) -> bind_id=%u\n", cpk, bind_id);

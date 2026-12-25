@@ -30,6 +30,24 @@
 #include "p4d.h"
 #include "p4d_loader.h"
 #include "p4d_vfs.h"
+#include "p4d_version.h"
+#ifdef __ANDROID__
+#include <dlfcn.h>
+static GuestFn (*p_recomp_lookup)(uint32_t);
+static const char *(*p_recomp_import_name)(uint32_t);
+static int (*p_recomp_is_arm)(uint32_t);
+GuestFn recomp_lookup(uint32_t a) { return p_recomp_lookup ? p_recomp_lookup(a) : 0; }
+const char *recomp_import_name(uint32_t a) { return p_recomp_import_name ? p_recomp_import_name(a) : 0; }
+int recomp_is_arm(uint32_t a) { return p_recomp_is_arm ? p_recomp_is_arm(a) : 0; }
+static inline GuestFn game_lookup_fn(uint32_t a) { return p_recomp_lookup ? p_recomp_lookup(a) : 0; }
+static inline const char *game_import_name_fn(uint32_t a) { return p_recomp_import_name ? p_recomp_import_name(a) : 0; }
+static inline int game_is_arm_fn(uint32_t a) { return p_recomp_is_arm ? p_recomp_is_arm(a) : 0; }
+#else
+static inline GuestFn game_lookup_fn(uint32_t a) { return recomp_lookup(a); }
+static inline const char *game_import_name_fn(uint32_t a) { return recomp_import_name(a); }
+extern int recomp_is_arm(uint32_t a);
+static inline int game_is_arm_fn(uint32_t a) { return recomp_is_arm(a); }
+#endif
 #include <SDL3/SDL_filesystem.h>
 void window_run(void *(*fn)(void *), void *arg);
 
@@ -189,12 +207,12 @@ void recomp_register_module(const char *name, GuestFn (*lookup)(uint32_t), const
 	if (nmodules < 16) modules[nmodules++] = (Module){name, lookup, import_name, is_arm};
 }
 GuestFn guest_lookup(uint32_t a) {
-	GuestFn f = recomp_lookup(a);
+	GuestFn f = game_lookup_fn(a);
 	for (int i = 0; !f && i < nmodules; i++) f = modules[i].lookup(a);
 	return f;
 }
 static const char *import_name_any(uint32_t a) {
-	const char *n = recomp_import_name(a);
+	const char *n = game_import_name_fn(a);
 	for (int i = 0; !n && i < nmodules; i++) n = modules[i].import_name(a);
 	return n;
 }
@@ -249,8 +267,7 @@ uint32_t recomp_module_target(uint32_t stub) {
 	return t;
 }
 int recomp_is_arm_any(uint32_t a) {
-	extern int recomp_is_arm(uint32_t a);
-	if (recomp_lookup(a)) return recomp_is_arm(a);
+	if (game_lookup_fn(a)) return game_is_arm_fn(a);
 	for (int i = 0; i < nmodules; i++) if (modules[i].lookup(a)) return modules[i].is_arm(a);
 	return 0;
 }
@@ -792,7 +809,7 @@ static void prof_report(void) {
 	uint32_t cur = 0; uint64_t acc = 0;
 	for (uint32_t i = 0; i < PROF_SIZE / 2; i++) {
 		uint32_t a = PROF_BASE + 2 * i;
-		if (recomp_lookup(a)) { if (cur && acc && nf < 20000) fs[nf++] = (F){cur, acc}; cur = a; acc = 0; }
+		if (game_lookup_fn(a)) { if (cur && acc && nf < 20000) fs[nf++] = (F){cur, acc}; cur = a; acc = 0; }
 		acc += prof_hits[i]; total += prof_hits[i];
 	}
 	if (cur && acc && nf < 20000) fs[nf++] = (F){cur, acc};
@@ -875,6 +892,10 @@ static void *game(void *arg) {
 /* a crash in the native program (recompiled code or the host): the host stack and every guest
  * thread's last system call, then the default action (a core / the debugger) */
 static void on_crash(const char *what, void *addr) {   /* (platform.h: the default action follows) */
+#ifdef __ANDROID__
+	extern void p4d_android_on_native_crash(const char *what, void *addr);
+	p4d_android_on_native_crash(what, addr);
+#endif
 	fprintf(stderr, "\n== crash: %s at host address %p (guest %#llx)\n", what, addr,
 	        (unsigned long long)((uint8_t *)addr - recomp_mem));
 	plat_backtrace(stderr);
@@ -949,7 +970,7 @@ P4D_API int p4d_run(const P4dConfig *cfg) {
 	if (getenv("RECOMP_LOG_FROM")) log_from = strtoull(getenv("RECOMP_LOG_FROM"), 0, 0);
 	budget = UINT64_MAX; /* no artificial call limit in standalone libp4d */
 	recomp_mem = plat_reserve(1ull << 32);
-	if (!recomp_mem) { fprintf(stderr, "can't reserve the 4 GiB guest address space\n"); return 1; }
+	if (!recomp_mem) { fprintf(stderr, "p4d_run: failed to reserve 4 GiB guest address space\n"); return 1; }
 	const P4dLoaderSink sink = {
 		NULL, p4d_sink_seg, p4d_sink_tls, p4d_sink_var, p4d_sink_vars_done,
 		p4d_sink_export, p4d_sink_pprm, p4d_sink_msta, p4d_sink_entry
@@ -958,8 +979,28 @@ P4D_API int p4d_run(const P4dConfig *cfg) {
 		fprintf(stderr, "p4d_run: p4d_load_all failed\n");
 		return 1;
 	}
+	p4d_version_init(p4d_loader_game_e_entry());
+#ifdef __ANDROID__
+	{
+		const char *so_name = p4d_version_is_v101() ? "libp4d_v101.so" : "libp4d_v100.so";
+		void *h = dlopen(so_name, RTLD_NOW | RTLD_LOCAL);
+		if (!h) {
+			fprintf(stderr, "p4d_run: dlopen(%s) failed: %s\n", so_name, dlerror());
+			return 1;
+		}
+		p_recomp_lookup = (GuestFn (*)(uint32_t))dlsym(h, "p4d_game_lookup");
+		p_recomp_import_name = (const char *(*)(uint32_t))dlsym(h, "p4d_game_import_name");
+		p_recomp_is_arm = (int (*)(uint32_t))dlsym(h, "p4d_game_is_arm");
+		if (!p_recomp_lookup || !p_recomp_import_name || !p_recomp_is_arm) {
+			fprintf(stderr, "p4d_run: dlsym failed in %s\n", so_name);
+			return 1;
+		}
+		fprintf(stderr, "[PP4D] Loaded game module %s (%s, e_entry=%#x)\n",
+		        so_name, p4d_version_is_v101() ? "v1.01" : "v1.00", p4d_loader_game_e_entry());
+	}
+#endif
 	if (!game_entry || !guest_lookup(game_entry & ~1u)) {
-		fprintf(stderr, "%#x is not a recompiled function\n", game_entry);
+		fprintf(stderr, "p4d_run: %#x is not a recompiled function (incompatible eboot.bin version — requires PCSE00764 US v1.00 or v1.01)\n", game_entry);
 		return 1;
 	}
 	window_run(game, 0);

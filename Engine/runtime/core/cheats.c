@@ -5,10 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cheats.h"
+#include "p4d_version.h"
 
 extern uint8_t *recomp_mem;
 extern int guest_mem_ranges(uint32_t lo[], uint32_t hi[], int max);
-extern void fn_8110eca4(Cpu *c);
+extern GuestFn guest_lookup(uint32_t a);
 
 static pthread_mutex_t g_cheat_lock = PTHREAD_MUTEX_INITIALIZER;
 static P4dCheatConfig g_cfg = {0};
@@ -97,7 +98,7 @@ void p4d_cheats_set_config(const P4dCheatConfig *cfg) {
 int p4d_cheats_probe_gameplay(uint32_t *out_dp, uint32_t *out_mns) {
     if (out_dp) *out_dp = 0;
     if (out_mns) *out_mns = 0;
-    const uint32_t head_va = 0x81445378u + 4u;
+    const uint32_t head_va = p4d_version_addrs()->process_mgr_head;
     if (!cheat_addr_valid(head_va, 4u)) return 0;
 
     uint32_t node = c_rd32(head_va);
@@ -137,7 +138,7 @@ int p4d_cheats_probe_gameplay(uint32_t *out_dp, uint32_t *out_mns) {
 }
 
 static void apply_timing_table(int mode) {
-    const uint32_t tbl_va = 0x8129e098u;
+    const uint32_t tbl_va = p4d_version_addrs()->timing_tbl;
     if (!cheat_addr_valid(tbl_va, 96u * 4u)) return;
     if (!g_timing_saved) {
         memcpy(g_orig_timing, recomp_mem + tbl_va, sizeof(g_orig_timing));
@@ -277,44 +278,47 @@ void p4d_cheats_hook_judge(Cpu *c) {
 
 int p4d_cheats_hook_debug_menu(Cpu *c) {
     if (!c || !g_cfg.debug_menu) return 0;
-    if (cheat_addr_valid(0x812a9988u + 0x40u, 4u)) {
-        c_wr32(0x812a9988u + 0x40u, 1u); /* mark DEBUG MENU visible */
+    const P4dVersionAddrs *va = p4d_version_addrs();
+    if (cheat_addr_valid(va->debug_menu_flag, 4u)) {
+        c_wr32(va->debug_menu_flag, 1u); /* mark DEBUG MENU visible */
     }
-    fn_8110eca4(c);
+    GuestFn fn = guest_lookup(va->debug_menu_fn);
+    if (fn) fn(c);
     return 1;
 }
 
 int p4d_cheats_apply_save_action(int action) {
-    /* Verify mirror pointers before touching system.bin in BSS (0x81451378) */
-    if (!cheat_addr_valid(0x81445d70u, 4u) || !cheat_addr_valid(0x8127c3e8u, 4u)) return -1;
-    if (c_rd32(0x81445d70u) != 0x81451378u || c_rd32(0x8127c3e8u) != 0x814518b8u) return -1;
-    if (!cheat_addr_valid(0x81451378u, 0x00800u)) return -1;
+    const P4dVersionAddrs *va = p4d_version_addrs();
+    /* Verify mirror pointers before touching system.bin in BSS */
+    if (!cheat_addr_valid(va->save_sys_ptr, 4u) || !cheat_addr_valid(va->save_money_ptr, 4u)) return -1;
+    if (c_rd32(va->save_sys_ptr) != va->save_sys_base || c_rd32(va->save_money_ptr) != va->save_money_base) return -1;
+    if (!cheat_addr_valid(va->save_sys_base, 0x00800u)) return -1;
 
     if (action == 1) {
         /* +1,000,000 P$ (cap 99,999,999) + total earned */
-        uint32_t cur = c_rd32(0x814518c0u);
-        uint32_t tot = c_rd32(0x814518c4u);
+        uint32_t cur = c_rd32(va->save_money_base + 8u);
+        uint32_t tot = c_rd32(va->save_money_base + 12u);
         uint32_t add = 1000000u;
         uint32_t nxt = (cur > 99999999u - add) ? 99999999u : cur + add;
         uint32_t dt = (nxt > cur) ? (nxt - cur) : 0u;
-        c_wr32(0x814518c0u, nxt);
-        c_wr32(0x814518c4u, (tot > 0xffffffffu - dt) ? 0xffffffffu : tot + dt);
+        c_wr32(va->save_money_base + 8u, nxt);
+        c_wr32(va->save_money_base + 12u, (tot > 0xffffffffu - dt) ? 0xffffffffu : tot + dt);
         fprintf(stderr, "[CHEATS] P$ %u -> %u\n", cur, nxt);
         return 1;
     } else if (action == 2) {
         /* Unlock 41 songs (bit 0x100 + id) */
-        for (uint32_t id = 0; id < 41u; id++) set_bit_u8(0x81451378u, 0x100u + id);
+        for (uint32_t id = 0; id < 41u; id++) set_bit_u8(va->save_sys_base, 0x100u + id);
         /* Unlock diffs / All Night (0x618 + (song<<3) + slot; diff 0xb requires song 0x1a) */
         for (uint32_t s = 0; s < 42u; s++) {
             for (uint32_t slot = 0; slot < 4u; slot++) {
-                set_bit_u8(0x81451378u, 0x618u + (s << 3) + slot);
+                set_bit_u8(va->save_sys_base, 0x618u + (s << 3) + slot);
             }
         }
         /* Unlock 18 items, 211 costumes, 379 accessories, 12 characters */
-        for (uint32_t i = 0; i < 18u; i++)  set_bit_u8(0x81451378u, 0x200u + i);
-        for (uint32_t i = 0; i < 211u; i++) set_bit_u8(0x81451378u, 0x240u + i);
-        for (uint32_t i = 0; i < 379u; i++) set_bit_u8(0x81451378u, 0x340u + i);
-        for (uint32_t i = 0; i < 12u; i++)  set_bit_u8(0x81451378u, 0x780u + i);
+        for (uint32_t i = 0; i < 18u; i++)  set_bit_u8(va->save_sys_base, 0x200u + i);
+        for (uint32_t i = 0; i < 211u; i++) set_bit_u8(va->save_sys_base, 0x240u + i);
+        for (uint32_t i = 0; i < 379u; i++) set_bit_u8(va->save_sys_base, 0x340u + i);
+        for (uint32_t i = 0; i < 12u; i++)  set_bit_u8(va->save_sys_base, 0x780u + i);
         fprintf(stderr, "[CHEATS] Unlocked songs/diffs/items/costumes/acc/chars in RAM\n");
         return 1;
     }

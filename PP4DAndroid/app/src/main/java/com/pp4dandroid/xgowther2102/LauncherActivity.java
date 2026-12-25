@@ -80,6 +80,7 @@ public class LauncherActivity extends Activity {
     private FrameLayout contentFrame;
     private FrameLayout modalOverlay;
     private SetupWizardOverlay wizardOverlay;
+    private VerifyAssistantOverlay verifyOverlay;
     private TextView[] tabViews = new TextView[6];
     private TrophyPackReader.PackSummary trophyPack;
     private final SparseArray<Bitmap> trophyIconCache = new SparseArray<>();
@@ -142,6 +143,9 @@ public class LauncherActivity extends Activity {
             refreshPadListInPlace();
         } else if (currentTab == TAB_INFO && infoCat == 4 && infoDetailCol != null) {
             populateInfoDetail();
+        }
+        if (verifyOverlay != null && verifyOverlay.isOpen()) {
+            verifyOverlay.refresh();
         }
         if (wizardOverlay != null && wizardOverlay.isOpen()) {
             wizardOverlay.refresh();
@@ -288,6 +292,11 @@ public class LauncherActivity extends Activity {
             closeModal();
             return;
         }
+        if (verifyOverlay != null && verifyOverlay.isOpen()) {
+            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.BACK);
+            verifyOverlay.close();
+            return;
+        }
         if (wizardOverlay != null && wizardOverlay.isOpen()) {
             UiSfxPlayer.play(this, UiSfxPlayer.Sfx.BACK);
             wizardOverlay.close();
@@ -333,6 +342,10 @@ public class LauncherActivity extends Activity {
         MenuBgmPlayer.syncFromIni(this, ini);
         MenuBgmPlayer.startOrResume(this);
         buildUi();
+        String lastErr = DumpChecker.consumeLastLaunchError();
+        if (lastErr != null && !lastErr.isEmpty()) {
+            showLaunchErrorModal(lastErr);
+        }
     }
 
     @Override
@@ -391,7 +404,9 @@ public class LauncherActivity extends Activity {
             int kc = event.getKeyCode();
             View overlay = (modalOverlay != null && modalOverlay.getVisibility() == View.VISIBLE)
                 ? modalOverlay
-                : ((wizardOverlay != null && wizardOverlay.isOpen()) ? wizardOverlay : null);
+                : ((verifyOverlay != null && verifyOverlay.isOpen())
+                    ? verifyOverlay
+                    : ((wizardOverlay != null && wizardOverlay.isOpen()) ? wizardOverlay : null));
             if (overlay != null) {
                 if (kc == KeyEvent.KEYCODE_BUTTON_B) {
                     handleLauncherBack();
@@ -620,6 +635,12 @@ public class LauncherActivity extends Activity {
                     if (contentFrame != null) {
                         applyContentPadding();
                     }
+                    if (wizardOverlay != null) {
+                        wizardOverlay.setSafeInsets(insetL, insetT, insetR, insetB);
+                    }
+                    if (verifyOverlay != null) {
+                        verifyOverlay.setSafeInsets(insetL, insetT, insetR, insetB);
+                    }
                 }
                 return insets;
             }
@@ -690,7 +711,7 @@ public class LauncherActivity extends Activity {
 
         DumpChecker dc = DumpChecker.inspect();
         statusPill = theme.badge(this,
-            dc.allReady ? t("\u25CF LISTO", "\u25CF READY") : t("\u25CF SETUP", "\u25CF SETUP"),
+            dc.allReady ? t("\u25CF LISTO", "\u25CF READY") : (dc.hasAnyWarn ? "\u25CF WARN" : t("\u25CF SETUP", "\u25CF SETUP")),
             dc.allReady ? Color.parseColor("#112D20") : Color.parseColor("#3B2B0C"),
             dc.allReady ? theme.ok : theme.warn,
             dc.allReady ? Color.parseColor("#235D41") : Color.parseColor("#735318"));
@@ -728,6 +749,7 @@ public class LauncherActivity extends Activity {
                     Toast.LENGTH_SHORT).show();
             }
             @Override public void onImportFile(int reqCode) { startImportPicker(reqCode); }
+            @Override public void onImportFolder() { startFolderPicker(); }
             @Override public void onImportPup() { startImportPicker(SetupWizardOverlay.REQ_IMPORT_PUP); }
             @Override public void onRunDeepVerify() { showDeepVerifyModal(); }
             @Override public void onLaunchGame() { launchGame(); }
@@ -735,7 +757,45 @@ public class LauncherActivity extends Activity {
             @Override public PersonaTheme getTheme() { return theme; }
             @Override public String getPromptPref() { return ini != null ? ini.getStr("pad_prompts", "auto") : "auto"; }
         });
+        wizardOverlay.setSafeInsets(insetL, insetT, insetR, insetB);
         outerRoot.addView(wizardOverlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        verifyOverlay = new VerifyAssistantOverlay(this, new VerifyAssistantOverlay.Callbacks() {
+            @Override public void onRequestStoragePerm() { requestStoragePermission(); }
+            @Override public void onAutoFixMisplaced() {
+                new Thread(() -> {
+                    final int moved = DumpChecker.autoFixMisplacedFiles();
+                    runOnUiThread(() -> {
+                        UiSfxPlayer.play(LauncherActivity.this, moved > 0 ? UiSfxPlayer.Sfx.CONFIRM : UiSfxPlayer.Sfx.ALERT);
+                        Toast.makeText(LauncherActivity.this,
+                            moved > 0
+                                ? t("Se movieron " + moved + " archivo(s) a su ruta correcta.",
+                                    "Moved " + moved + " file(s) to their proper path.")
+                                : t("No se pudieron mover archivos (verifica que est\u00E9n descifrados).",
+                                    "No files could be moved (ensure they are decrypted)."),
+                            Toast.LENGTH_LONG).show();
+                        rebuildUiPreservingOverlays(true, false, 0);
+                    });
+                }).start();
+            }
+            @Override public void onImportFolder() { startFolderPicker(); }
+            @Override public void onImportFile(int reqCode) { startImportPicker(reqCode); }
+            @Override public void onImportPup() { startImportPicker(SetupWizardOverlay.REQ_IMPORT_PUP); }
+            @Override public void onExportDiagnostics() {
+                String out = DumpChecker.exportLogBundleZip(LauncherActivity.this);
+                UiSfxPlayer.play(LauncherActivity.this, out != null ? UiSfxPlayer.Sfx.CONFIRM : UiSfxPlayer.Sfx.ALERT);
+                Toast.makeText(LauncherActivity.this,
+                    out != null ? ("OK: " + out) : t("Error exportando logs", "Failed exporting logs"),
+                    Toast.LENGTH_LONG).show();
+            }
+            @Override public void onLaunchGame() { launchGame(); }
+            @Override public boolean isSpanish() { return es(); }
+            @Override public PersonaTheme getTheme() { return theme; }
+            @Override public String getPromptPref() { return ini != null ? ini.getStr("pad_prompts", "auto") : "auto"; }
+        });
+        verifyOverlay.setSafeInsets(insetL, insetT, insetR, insetB);
+        outerRoot.addView(verifyOverlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         modalOverlay = new FrameLayout(this);
@@ -838,11 +898,104 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    private void startFolderPicker() {
+        if (importInProgress) {
+            Toast.makeText(this, t("Importaci\u00F3n en curso...", "Import already running..."), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, SetupWizardOverlay.REQ_IMPORT_FOLDER);
+        } catch (Exception e) {
+            Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void rebuildUiPreservingOverlays(boolean wasVerify, boolean wasWiz, int wizStep) {
+        buildUi();
+        if (wasVerify && verifyOverlay != null) {
+            verifyOverlay.open();
+        } else if (wasWiz && wizardOverlay != null) {
+            wizardOverlay.open(wizStep);
+        }
+    }
+
+    private void showFolderImportSummaryModal(DumpChecker.FolderImportResult res) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int acc = res.skippedEncrypted > 0 ? theme.warn : (res.copiedFiles > 0 ? theme.ok : theme.accent);
+        card.setBackground(theme.topAccentBorderBox(this, theme.panel, theme.accent2, acc, 3f));
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        TextView title = new TextView(this);
+        title.setText(t("RESUMEN DE IMPORTACI\u00D3N DE CARPETA", "FOLDER IMPORT SUMMARY"));
+        title.setTextColor(acc);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+        title.setTypeface(PersonaTheme.fontExtraBold(this));
+        card.addView(title);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(t("EN_CLARO copiados: ", "Plaintext (EN_CLARO) copied: ")).append(res.copiedFiles)
+            .append(" (").append(t("total en claro: ", "total plaintext: ")).append(res.plaintextCount).append(")")
+            .append("\n").append(t("DLCs copiados: ", "DLCs copied: ")).append(res.copiedDlcs)
+            .append("\n").append(t("CIFRADO omitidos: ", "Encrypted (CIFRADO) skipped: ")).append(res.skippedEncrypted);
+        if (res.routedToPatch) {
+            sb.append("\n").append(t("Overlay v1.01 enrutado a patch/PCSE00764/", "v1.01 overlay routed to patch/PCSE00764/"));
+        }
+        if (!res.errorMsg.isEmpty()) {
+            sb.append("\nError: ").append(res.errorMsg);
+        }
+        if (res.skippedEncrypted > 0 || res.hasPfsContainer) {
+            sb.append("\n\n").append(DumpChecker.buildEncryptedGuideText(
+                res.skippedNames, res.hasPfsContainer, es()));
+        }
+        card.addView(noteText(sb.toString()), topMarginLp(6));
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        TextView verifyBtn = theme.actionButton(this, t("REVERIFICAR", "RE-VERIFY"), false);
+        verifyBtn.setOnClickListener(v -> {
+            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+            closeModal();
+            if (verifyOverlay != null) verifyOverlay.open();
+        });
+        btnRow.addView(verifyBtn);
+        TextView close = theme.actionButton(this, t("ACEPTAR", "OK"), true);
+        close.setOnClickListener(v -> {
+            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+            closeModal();
+        });
+        addBtnWithMargin(btnRow, close, dp(8));
+        card.addView(btnRow, topMarginLp(10));
+        showModalCard(card, 520);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
+        if (requestCode == SetupWizardOverlay.REQ_IMPORT_FOLDER) {
+            final boolean wasVerify = verifyOverlay != null && verifyOverlay.isOpen();
+            final boolean wasWiz = wizardOverlay != null && wizardOverlay.isOpen();
+            final int wizStep = wasWiz ? wizardOverlay.getStep() : 0;
+            importInProgress = true;
+            Toast.makeText(this, t("Escaneando e importando carpeta...", "Scanning & importing folder..."), Toast.LENGTH_LONG).show();
+            new Thread(() -> {
+                final DumpChecker.FolderImportResult res =
+                    DumpChecker.importFolderFromTreeUri(LauncherActivity.this, uri, es());
+                runOnUiThread(() -> {
+                    importInProgress = false;
+                    UiSfxPlayer.play(LauncherActivity.this,
+                        res.skippedEncrypted > 0 ? UiSfxPlayer.Sfx.ALERT : UiSfxPlayer.Sfx.CONFIRM);
+                    rebuildUiPreservingOverlays(wasVerify, wasWiz, wizStep);
+                    showFolderImportSummaryModal(res);
+                });
+            }).start();
+            return;
+        }
         if (requestCode == SetupWizardOverlay.REQ_IMPORT_PUP) {
             startPupExtraction(uri);
             return;
@@ -866,13 +1019,19 @@ public class LauncherActivity extends Activity {
         switch (requestCode) {
             case SetupWizardOverlay.REQ_IMPORT_EBOOT:     relTarget = "PCSE00764/eboot.bin"; break;
             case SetupWizardOverlay.REQ_IMPORT_CPK:       relTarget = "PCSE00764/data/data.cpk"; break;
+            case SetupWizardOverlay.REQ_IMPORT_PATCH_CPK: relTarget = "PCSE00764/data/patch.cpk"; break;
             case SetupWizardOverlay.REQ_IMPORT_VITA_CPK:  relTarget = "PCSE00764/data/vita.cpk"; break;
             case SetupWizardOverlay.REQ_IMPORT_PARAM_SFO: relTarget = "PCSE00764/sce_sys/param.sfo"; break;
+            case SetupWizardOverlay.REQ_IMPORT_LIBC:      relTarget = "PCSE00764/sce_module/libc.suprx"; break;
+            case SetupWizardOverlay.REQ_IMPORT_LIBFIOS2:  relTarget = "PCSE00764/sce_module/libfios2.suprx"; break;
             case SetupWizardOverlay.REQ_IMPORT_GXM:       relTarget = "fw374/libgxm_es4.suprx.elf"; break;
             case SetupWizardOverlay.REQ_IMPORT_GPU:       relTarget = "fw374/libgpu_es4.suprx.elf"; break;
             default: return;
         }
         final String target = relTarget;
+        final boolean wasVerify = verifyOverlay != null && verifyOverlay.isOpen();
+        final boolean wasWiz = wizardOverlay != null && wizardOverlay.isOpen();
+        final int wizStep = wasWiz ? wizardOverlay.getStep() : 0;
         importInProgress = true;
         Toast.makeText(this, t("Copiando ", "Importing ") + target + "...", Toast.LENGTH_LONG).show();
         new Thread(() -> {
@@ -883,8 +1042,7 @@ public class LauncherActivity extends Activity {
                     res != null ? (t("Importado: ", "Imported: ") + res)
                                 : t("Error al importar archivo", "Failed to import file"),
                     Toast.LENGTH_LONG).show();
-                if (wizardOverlay != null && wizardOverlay.isOpen()) wizardOverlay.refresh();
-                buildUi();
+                rebuildUiPreservingOverlays(wasVerify, wasWiz, wizStep);
             });
         }).start();
     }
@@ -943,6 +1101,7 @@ public class LauncherActivity extends Activity {
         }
         contentFrame.post(() -> {
             if (modalOverlay != null && modalOverlay.getVisibility() == View.VISIBLE) return;
+            if (verifyOverlay != null && verifyOverlay.isOpen()) return;
             if (wizardOverlay != null && wizardOverlay.isOpen()) return;
             if (currentTab == TAB_PLAY && heroPlayBtn != null) heroPlayBtn.requestFocus();
             else focusFirstIn(contentFrame);
@@ -953,7 +1112,9 @@ public class LauncherActivity extends Activity {
         DumpChecker dc = DumpChecker.inspect();
         if (!dc.allReady) {
             UiSfxPlayer.play(this, UiSfxPlayer.Sfx.ALERT);
-            if (wizardOverlay != null) {
+            if (dc.hasAnyWarn) {
+                showDeepVerifyModal();
+            } else if (wizardOverlay != null) {
                 wizardOverlay.openAtFirstMissing();
             } else {
                 selectTab(TAB_FILES);
@@ -1078,13 +1239,13 @@ public class LauncherActivity extends Activity {
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
         badgeRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView readyBadge = theme.badge(this,
-            dc.allReady ? t("LISTO", "READY") : t("SETUP", "SETUP"),
+            dc.allReady ? t("LISTO", "READY") : (dc.hasAnyWarn ? "WARN" : t("SETUP", "SETUP")),
             dc.allReady ? Color.parseColor("#112D20") : Color.parseColor("#3B2B0C"),
             dc.allReady ? theme.ok : theme.warn,
             dc.allReady ? Color.parseColor("#235D41") : Color.parseColor("#735318"));
         badgeRow.addView(readyBadge);
 
-        TextView idBadge = theme.badge(this, "PCSE00764", theme.panelAlt, theme.text, theme.border);
+        TextView idBadge = theme.badge(this, dc.isV101 ? "PCSE00764 v1.01" : "PCSE00764 v1.00", theme.panelAlt, theme.text, theme.border);
         LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ibLp.leftMargin = dp(6);
@@ -1315,7 +1476,8 @@ public class LauncherActivity extends Activity {
 
         String padVal = padMode == 1 ? "DUAL (RING)" : padModeName(padMode);
         String vidVal = fps + " FPS \u00B7 " + scale + ".0x";
-        String datVal = (dc.hasEboot && dc.hasCpk && fwOk) ? "PCSE00764 OK" : t("FALTAN DATOS", "MISSING FILES");
+        String datVal = dc.allReady ? ("PCSE00764 " + (dc.isV101 ? "v1.01" : "v1.00") + " OK")
+            : (dc.hasAnyWarn ? t("REVISAR DUMP", "CHECK DUMP") : t("FALTAN DATOS", "MISSING FILES"));
 
         strip.addView(homeTile(0, t("MANDO", "PAD"), padVal, theme.accent,
             () -> selectTab(TAB_PAD)), tileLp(0, dp(4)));
@@ -2410,10 +2572,13 @@ public class LauncherActivity extends Activity {
             hdrTxt.addView(ht);
             TextView hs = new TextView(this);
             hs.setText(dc.allReady
-                ? t("Todos los archivos obligatorios listos. Verifica cabeceras ELF/CPK.",
-                    "All required files ready. Verify ELF/CPK headers anytime.")
-                : t("Faltan archivos obligatorios o permiso de almacenamiento.",
-                    "Missing required files or storage permission."));
+                ? t("Todos los archivos obligatorios verificados (PCSE00764 " + (dc.isV101 ? "v1.01" : "v1.00") + " descifrado + FW 3.74).",
+                    "All required files verified (decrypted PCSE00764 " + (dc.isV101 ? "v1.01" : "v1.00") + " + FW 3.74).")
+                : (dc.hasAnyWarn
+                    ? t("Algunos archivos est\u00E1n cifrados o son de una versi\u00F3n incompatible. Pulsa VERIFICAR.",
+                        "Some files are encrypted or an incompatible version. Tap VERIFY.")
+                    : t("Faltan archivos obligatorios o permiso de almacenamiento.",
+                        "Missing required files or storage permission.")));
             hs.setTextColor(theme.textMuted);
             hs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
             hs.setTypeface(PersonaTheme.fontRegular(this));
@@ -2428,6 +2593,15 @@ public class LauncherActivity extends Activity {
                 showDeepVerifyModal();
             });
             hdr.addView(verifyBtn);
+
+            TextView impFolderBtn = theme.actionButton(this, t("IMPORTAR CARPETA", "IMPORT FOLDER"), false);
+            impFolderBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+            impFolderBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            impFolderBtn.setOnClickListener(v -> {
+                UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                startFolderPicker();
+            });
+            addBtnWithMargin(hdr, impFolderBtn, dp(6));
 
             TextView wizBtn = theme.actionButton(this, t("ASISTENTE", "WIZARD"), false);
             wizBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
@@ -2454,34 +2628,82 @@ public class LauncherActivity extends Activity {
                 detail.addView(warn, topMarginLp(8));
             }
 
+            if (dc.hasAnyWarn) {
+                LinearLayout warn = new LinearLayout(this);
+                warn.setOrientation(LinearLayout.VERTICAL);
+                warn.setBackground(theme.topAccentBorderBox(this, Color.parseColor("#2B1A0A"), theme.warn, theme.warn, 2.5f));
+                warn.setPadding(dp(12), dp(8), dp(12), dp(8));
+                TextView wt = new TextView(this);
+                wt.setText(t("ARCHIVOS CIFRADOS O VERSI\u00D3N INCOMPATIBLE", "ENCRYPTED FILES OR INCOMPATIBLE VERSION"));
+                wt.setTextColor(theme.warn);
+                wt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                wt.setTypeface(PersonaTheme.fontBold(this));
+                warn.addView(wt);
+                if (dc.hasEncryptedHint) {
+                    warn.addView(noteText(t(
+                        "\u2022 Se detect\u00F3 un dump cifrado (NoNpDrm/PFS o SELF retail). Vita3K deja .cpk/.trp/DLCs en claro, pero eboot.bin y .suprx deben ser ELF/FSELF descifrados (ej. VitaShell \u2192 Open decrypted).",
+                        "\u2022 Encrypted dump detected (NoNpDrm/PFS or retail SELF). Vita3K leaves .cpk/.trp/DLCs decrypted, but eboot.bin and .suprx must be plaintext ELF/FSELF (e.g. VitaShell \u2192 Open decrypted).")));
+                }
+                if (dc.hasWrongEbootVersion) {
+                    warn.addView(noteText(t(
+                        "\u2022 Se detect\u00F3 una versi\u00F3n/regi\u00F3n no soportada. Usa PCSE00764 US v1.00 o v1.01 (otras regiones/versiones en investigaci\u00F3n).",
+                        "\u2022 Unsupported version/region detected. Use PCSE00764 US v1.00 or v1.01 (other regions/versions under investigation).")));
+                }
+                TextView detBtn = theme.actionButton(this, t("VER DETALLE", "VIEW DETAILS"), false);
+                detBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+                detBtn.setPadding(dp(9), dp(5), dp(9), dp(5));
+                detBtn.setOnClickListener(v -> {
+                    UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+                    showDeepVerifyModal();
+                });
+                warn.addView(detBtn, topMarginLp(6));
+                detail.addView(warn, topMarginLp(8));
+            }
+
             LinearLayout reqCard = filesCard(dc.allReady ? theme.ok : theme.warn);
             reqCard.addView(theme.sectionHeader(this, t("ARCHIVOS OBLIGATORIOS", "REQUIRED FILES")));
             reqCard.addView(fileStatusRow(t("Permiso almacenamiento", "Storage permission"), IniStore.BASE_DIR,
-                dc.hasStoragePerm ? "OK" : t("FALTA", "MISS"), dc.hasStoragePerm ? theme.ok : theme.warn,
+                dc.hasStoragePerm ? "OK" : t("FALTA", "MISS"), dc.hasStoragePerm ? theme.ok : theme.err,
                 dc.hasStoragePerm ? null : () -> requestStoragePermission(), t("PERMITIR", "GRANT")));
-            reqCard.addView(fileStatusRow("eboot.bin", "PCSE00764/eboot.bin \u00B7 " + (dc.hasEboot ? DumpChecker.fmtBytes(dc.ebootBytes) : "~4.6 MB"),
-                dc.hasEboot ? "OK" : t("FALTA", "MISS"), dc.hasEboot ? theme.ok : theme.warn,
+            reqCard.addView(fileStatusRow("eboot.bin",
+                (dc.usesPatchDir ? "patch/PCSE00764/eboot.bin" : "PCSE00764/eboot.bin")
+                    + " \u00B7 " + (dc.hasEboot ? (DumpChecker.fmtBytes(dc.ebootBytes) + (dc.isV101 ? " (v1.01)" : " (v1.00)")) : "~4.6 MB"),
+                fileTag(dc.ebootStatus), fileColor(dc.ebootStatus),
                 () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_EBOOT), t("IMP", "IMP")));
-            reqCard.addView(fileStatusRow("data.cpk", "PCSE00764/data/data.cpk \u00B7 " + (dc.hasCpk ? DumpChecker.fmtBytes(dc.cpkBytes) : "~1.7 GB"),
-                dc.hasCpk ? "OK" : t("FALTA", "MISS"), dc.hasCpk ? theme.ok : theme.warn,
+            reqCard.addView(fileStatusRow("data.cpk", "PCSE00764/data/data.cpk \u00B7 " + (dc.hasCpk ? DumpChecker.fmtBytes(dc.cpkBytes) : "~1.69 GB"),
+                fileTag(dc.cpkStatus), fileColor(dc.cpkStatus),
                 () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_CPK), t("IMP", "IMP")));
-            reqCard.addView(fileStatusRow("vita.cpk", "PCSE00764/data/vita.cpk \u00B7 " + (dc.hasVitaCpk ? DumpChecker.fmtBytes(dc.vitaCpkBytes) : "~1.4 GB"),
-                dc.hasVitaCpk ? "OK" : t("FALTA", "MISS"), dc.hasVitaCpk ? theme.ok : theme.warn,
+            if (dc.isV101 || dc.hasPatchCpk) {
+                reqCard.addView(fileStatusRow("patch.cpk",
+                    (dc.usesPatchDir ? "patch/PCSE00764/data/patch.cpk" : "PCSE00764/data/patch.cpk")
+                        + " \u00B7 " + (dc.hasPatchCpk ? DumpChecker.fmtBytes(dc.patchCpkBytes) : "~481 MB (v1.01)"),
+                    fileTag(dc.patchCpkStatus), fileColor(dc.patchCpkStatus),
+                    () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_PATCH_CPK), t("IMP", "IMP")));
+            }
+            reqCard.addView(fileStatusRow("vita.cpk", "PCSE00764/data/vita.cpk \u00B7 " + (dc.hasVitaCpk ? DumpChecker.fmtBytes(dc.vitaCpkBytes) : "~1.42 GB"),
+                fileTag(dc.vitaCpkStatus), fileColor(dc.vitaCpkStatus),
                 () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_VITA_CPK), t("IMP", "IMP")));
             reqCard.addView(fileStatusRow("param.sfo", "PCSE00764/sce_sys/param.sfo \u00B7 " + (dc.hasParamSfo ? DumpChecker.fmtBytes(dc.paramSfoBytes) : "~1.3 KB"),
-                dc.hasParamSfo ? "OK" : t("FALTA", "MISS"), dc.hasParamSfo ? theme.ok : theme.warn,
+                fileTag(dc.paramSfoStatus), fileColor(dc.paramSfoStatus),
                 () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_PARAM_SFO), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("libc.suprx", "PCSE00764/sce_module/libc.suprx \u00B7 " + (dc.hasLibc ? DumpChecker.fmtBytes(dc.libcBytes) : "~395 KB"),
+                fileTag(dc.libcStatus), fileColor(dc.libcStatus),
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_LIBC), t("IMP", "IMP")));
+            reqCard.addView(fileStatusRow("libfios2.suprx", "PCSE00764/sce_module/libfios2.suprx \u00B7 " + (dc.hasLibfios2 ? DumpChecker.fmtBytes(dc.libfios2Bytes) : "~235 KB"),
+                fileTag(dc.libfios2Status), fileColor(dc.libfios2Status),
+                () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_LIBFIOS2), t("IMP", "IMP")));
             reqCard.addView(fileStatusRow("TROPHY.TRP", "PCSE00764/sce_sys/trophy/NPWR09381_00/ \u00B7 " + (dc.hasTrophyTrp ? DumpChecker.fmtBytes(dc.trophyTrpBytes) : "~3.3 MB"),
-                dc.hasTrophyTrp ? "OK" : t("FALTA", "MISS"), dc.hasTrophyTrp ? theme.ok : theme.warn,
+                fileTag(dc.trophyTrpStatus), fileColor(dc.trophyTrpStatus),
                 null, null));
             reqCard.addView(fileStatusRow("libgxm_es4.suprx.elf", "fw374/ \u00B7 " + (dc.hasGxm ? DumpChecker.fmtBytes(dc.gxmBytes) : "~149 KB"),
-                dc.hasGxm ? "OK" : t("FALTA", "MISS"), dc.hasGxm ? theme.ok : theme.warn,
+                fileTag(dc.gxmStatus), fileColor(dc.gxmStatus),
                 () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_GXM), t("IMP", "IMP")));
             reqCard.addView(fileStatusRow("libgpu_es4.suprx.elf", "fw374/ \u00B7 " + (dc.hasGpu ? DumpChecker.fmtBytes(dc.gpuBytes) : "~11 KB"),
-                dc.hasGpu ? "OK" : t("FALTA", "MISS"), dc.hasGpu ? theme.ok : theme.warn,
+                fileTag(dc.gpuStatus), fileColor(dc.gpuStatus),
                 () -> startImportPicker(SetupWizardOverlay.REQ_IMPORT_GPU), t("IMP", "IMP")));
             TextView pupBtn = theme.actionButton(this,
-                t("EXTRAER DESDE PSVUPDAT.PUP (AUTO)", "EXTRACT FROM PSVUPDAT.PUP (AUTO)"), !(dc.hasGxm && dc.hasGpu));
+                t("EXTRAER DESDE PSVUPDAT.PUP (AUTO)", "EXTRACT FROM PSVUPDAT.PUP (AUTO)"),
+                !(dc.gxmStatus == DumpChecker.IntegrityItem.STATUS_OK && dc.gpuStatus == DumpChecker.IntegrityItem.STATUS_OK));
             pupBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
             pupBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
             pupBtn.setOnClickListener(v -> {
@@ -2489,6 +2711,10 @@ public class LauncherActivity extends Activity {
                 startImportPicker(SetupWizardOverlay.REQ_IMPORT_PUP);
             });
             reqCard.addView(pupBtn, topMarginLp(8));
+            reqCard.addView(fileStatusRow("DLCs (addcont)",
+                "addcont/PCSE00764/ \u00B7 " + dc.dlcCount + (dc.isV101 ? " DLCs (v1.01)" : " DLCs (v1.00: max 25)"),
+                dc.dlcCount > 0 ? "OK" : "OPC", dc.dlcCount > 0 ? theme.ok : theme.accent2,
+                null, null));
             reqCard.addView(noteText(t(
                 "Firmware compatible: FW 3.74 oficial (recomendada). Acepta PSVUPDAT.PUP / PSP2UPDAT.PUP retail 3.60\u20133.74.",
                 "Compatible firmware: Official FW 3.74 (recommended). Accepts retail PSVUPDAT.PUP / PSP2UPDAT.PUP 3.60\u20133.74.")));
@@ -2690,6 +2916,7 @@ public class LauncherActivity extends Activity {
         new Thread(() -> {
             final java.util.List<ModManager.ModInfo> mods = ModManager.listMods(ini);
             final long cacheBytes = ModManager.getCacheSizeBytes();
+            final boolean isV101 = DumpChecker.inspect().isV101;
             runOnUiThread(() -> {
                 if (modsListCol != targetCol || modsCountTv != targetCount) return;
                 targetCol.removeAllViews();
@@ -2729,6 +2956,7 @@ public class LauncherActivity extends Activity {
                     badge.append(m.fileCount).append(t(" archivos", " files"));
                     if (m.hasPatchCpk) badge.append(" \u00B7 CPK");
                     if (m.hasStrings) badge.append(" \u00B7 eboot");
+                    badge.append((m.fileCountV101 > 0 || m.supportsV101) ? " \u00B7 v1.00+v1.01" : " \u00B7 v1.00");
                     badge.append(" \u00B7 ").append(DumpChecker.fmtBytes(m.zipSizeBytes));
                     if (m.author != null && !m.author.isEmpty()) badge.append(" \u00B7 ").append(m.author);
                     TextView bt = new TextView(this);
@@ -2808,6 +3036,17 @@ public class LauncherActivity extends Activity {
                         dt.setPadding(0, dp(4), 0, 0);
                         card.addView(dt);
                     }
+                    if (isV101 && m.hasV101PatchConflict) {
+                        TextView wt = new TextView(this);
+                        wt.setText(t(
+                            "Mod solo v1.00: archivos en conflicto con patch.cpk (v1.01) omitidos para evitar fallos UI.",
+                            "v1.00-only mod: files conflicting with patch.cpk (v1.01) skipped to avoid UI glitches."));
+                        wt.setTextColor(theme.warn);
+                        wt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.0f);
+                        wt.setTypeface(PersonaTheme.fontBold(this));
+                        wt.setPadding(0, dp(4), 0, 0);
+                        card.addView(wt);
+                    }
                     targetCol.addView(card, topMarginLp(6));
                 }
             });
@@ -2876,7 +3115,68 @@ public class LauncherActivity extends Activity {
         return r;
     }
 
+    private String fileTag(int status) {
+        if (status == DumpChecker.IntegrityItem.STATUS_OK) return "OK";
+        if (status == DumpChecker.IntegrityItem.STATUS_WARN) return "WARN";
+        return t("FALTA", "MISS");
+    }
+
+    private int fileColor(int status) {
+        if (status == DumpChecker.IntegrityItem.STATUS_OK) return theme.ok;
+        if (status == DumpChecker.IntegrityItem.STATUS_WARN) return theme.warn;
+        return theme.err;
+    }
+
+    private void showLaunchErrorModal(String errMsg) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(theme.topAccentBorderBox(this, theme.panel, theme.err, theme.err, 3f));
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        TextView title = new TextView(this);
+        title.setText(t("EL JUEGO NO PUDO INICIAR", "GAME FAILED TO LAUNCH"));
+        title.setTextColor(theme.err);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        title.setTypeface(PersonaTheme.fontExtraBold(this));
+        card.addView(title);
+
+        TextView msgTv = new TextView(this);
+        msgTv.setText(errMsg);
+        msgTv.setTextColor(theme.ivory);
+        msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f);
+        msgTv.setTypeface(Typeface.MONOSPACE);
+        msgTv.setPadding(0, dp(8), 0, dp(6));
+        card.addView(msgTv);
+
+        card.addView(noteText(t(
+            "Aseg\u00FArate de usar un dump DESCIFRADO (ELF/FSELF en claro: VitaShell Open decrypted; Vita3K deja .cpk/.trp en claro pero eboot.bin/.suprx cifrados) de PCSE00764 US v1.00 o v1.01 (+ patch.cpk si es v1.01). Para reportar un error exporta el .zip de logs en ARCHIVOS \u2192 SAVES Y LOGS.",
+            "Make sure you use a DECRYPTED dump (plaintext ELF/FSELF: VitaShell Open decrypted; Vita3K leaves .cpk/.trp decrypted but eboot.bin/.suprx encrypted) of PCSE00764 US v1.00 or v1.01 (+ patch.cpk for v1.01). To report an issue export the logs .zip from FILES \u2192 SAVES & LOGS.")));
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        TextView verifyBtn = theme.actionButton(this, t("VERIFICAR ARCHIVOS", "VERIFY FILES"), true);
+        verifyBtn.setOnClickListener(v -> {
+            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.CONFIRM);
+            closeModal();
+            showDeepVerifyModal();
+        });
+        btnRow.addView(verifyBtn);
+        TextView close = theme.actionButton(this, t("CERRAR", "CLOSE"), false);
+        close.setOnClickListener(v -> {
+            UiSfxPlayer.play(this, UiSfxPlayer.Sfx.BACK);
+            closeModal();
+        });
+        addBtnWithMargin(btnRow, close, dp(8));
+        card.addView(btnRow, topMarginLp(10));
+        showModalCard(card, 500);
+    }
+
     private void showDeepVerifyModal() {
+        if (verifyOverlay != null) {
+            verifyOverlay.open();
+            return;
+        }
         List<DumpChecker.IntegrityItem> items = DumpChecker.runDeepVerify(es());
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -3064,8 +3364,10 @@ public class LauncherActivity extends Activity {
                         t("Error extrayendo PUP: ", "PUP extract failed: ") + finalRes.errorMsg,
                         Toast.LENGTH_LONG).show();
                 }
-                if (wizardOverlay != null && wizardOverlay.isOpen()) wizardOverlay.refresh();
-                buildUi();
+                boolean wasVerify = verifyOverlay != null && verifyOverlay.isOpen();
+                boolean wasWiz = wizardOverlay != null && wizardOverlay.isOpen();
+                int wizStep = wasWiz ? wizardOverlay.getStep() : 0;
+                rebuildUiPreservingOverlays(wasVerify, wasWiz, wizStep);
             });
         }).start();
     }

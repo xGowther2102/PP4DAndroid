@@ -16,6 +16,7 @@
 #include "p4d.h"
 #include "metrics.h"
 #include "settings.h"
+#include "p4d_version.h"
 
 #define LOG_TAG "PP4D"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -56,7 +57,7 @@ static uint32_t rd32_guest(uint32_t va) {
 static int p4d_probe_dance_state(void) {
     static uint32_t last_st = 0xffffffffu;
     static uint32_t last_flags = 0xffffffffu;
-    const uint32_t head_va = 0x81445378u + 4u;
+    const uint32_t head_va = p4d_version_addrs()->process_mgr_head;
     if (!guest_addr_valid(head_va, 4u)) {
         if (last_st != 0xffffffffu) { last_st = 0xffffffffu; last_flags = 0xffffffffu; LOGI("DanceProcess exited"); }
         return 0;
@@ -176,6 +177,8 @@ static uint64_t last_metrics_ms;
 static char g_perf_log_path[1152];
 static char g_crash_log_path[1152];
 static char g_crash_prev_path[1152];
+static char g_last_err_path[1152];
+static char g_boot_err_buf[512];
 static pthread_mutex_t perf_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint64_t mono_ms(void) {
@@ -204,7 +207,9 @@ static int perf_line_wanted(const char *line) {
         "vulkan", "vk", "shader", "pipeline", "vfs", "save", "trophy", "fw374", "suprx",
         "DanceProcess", "movie", "fmv", "h264", "mediacodec", "root_boost", "input",
         "diag", "lifecycle", "crash", "warn", "error", "err:", "fail", "fatal", "assert",
-        "abort"
+        "abort", "p4d_loader", "p4d_run", "recompiled", "reserve", "guest address",
+        "no GPU", "no window", "cannot open", "invalid", "not an ELF", "libc",
+        "libfios2", "eboot", "CHEATS", "MODS", "DLC", "addcont", "patch"
     };
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); i++) {
         if (perf_contains_ci(line, kKeys[i])) return 1;
@@ -297,6 +302,74 @@ static const char *sig_name_safe(int sig) {
     }
 }
 
+static void capture_boot_error(const char *line) {
+    if (!line || !*line) return;
+    if (!perf_contains_ci(line, "p4d_loader:") &&
+        !perf_contains_ci(line, "p4d_run:") &&
+        !perf_contains_ci(line, "not a recompiled function") &&
+        !perf_contains_ci(line, "can't reserve") &&
+        !perf_contains_ci(line, "Missing user dump")) {
+        return;
+    }
+    pthread_mutex_lock(&perf_lock);
+    size_t cur = strlen(g_boot_err_buf);
+    size_t cap = sizeof(g_boot_err_buf) - 1;
+    if (cur < cap) {
+        size_t need_nl = (cur > 0) ? 1 : 0;
+        if (cur + need_nl < cap) {
+            if (need_nl) g_boot_err_buf[cur++] = '\n';
+            size_t avail = cap - cur;
+            size_t l = strlen(line);
+            if (l > avail) l = avail;
+            memcpy(g_boot_err_buf + cur, line, l);
+            g_boot_err_buf[cur + l] = '\0';
+        }
+    }
+    pthread_mutex_unlock(&perf_lock);
+}
+
+static void write_last_error(const char *msg) {
+    if (!g_last_err_path[0] || !msg || !*msg) return;
+    int fd = open(g_last_err_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        safe_write_str(fd, msg);
+        safe_write_str(fd, "\n");
+        close(fd);
+    }
+}
+
+void p4d_android_on_native_crash(const char *what, void *addr) {
+    if (g_crash_log_path[0]) {
+        if (g_crash_prev_path[0]) (void)rename(g_crash_log_path, g_crash_prev_path);
+        int fd = open(g_crash_log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            safe_write_str(fd, "=== PP4DAndroid NATIVE CRASH ===\nreason: ");
+            safe_write_str(fd, what ? what : "unknown");
+            safe_write_str(fd, "\nsi_addr: ");
+            safe_write_u64_hex(fd, (unsigned long long)(uintptr_t)addr);
+            safe_write_str(fd, "\npid: ");
+            safe_write_u64_dec(fd, (unsigned long long)(unsigned int)getpid());
+            safe_write_str(fd, "\ntid: ");
+            safe_write_u64_dec(fd, (unsigned long long)syscall(SYS_gettid));
+            safe_write_str(fd, "\n");
+            close(fd);
+        }
+    }
+    if (g_perf_log_path[0]) {
+        int pfd = open(g_perf_log_path, O_WRONLY | O_APPEND);
+        if (pfd >= 0) {
+            safe_write_str(pfd, "[CRASH] native ");
+            safe_write_str(pfd, what ? what : "unknown");
+            safe_write_str(pfd, " addr=");
+            safe_write_u64_hex(pfd, (unsigned long long)(uintptr_t)addr);
+            safe_write_str(pfd, " pid=");
+            safe_write_u64_dec(pfd, (unsigned long long)(unsigned int)getpid());
+            safe_write_str(pfd, "\n");
+            close(pfd);
+        }
+    }
+}
+
 static void p4d_crash_handler(int sig, siginfo_t *info, void *uctx) {
     (void)uctx;
     if (g_crash_log_path[0]) {
@@ -375,6 +448,7 @@ static void *logcat_thread(void *arg) {
             if (nl) *nl = 0;
             if (*line) {
                 __android_log_write(ANDROID_LOG_INFO, LOG_TAG, line);
+                capture_boot_error(line);
                 perf_log_write(line);
             }
             line = nl ? (nl + 1) : NULL;
@@ -431,6 +505,11 @@ P4D_API int SDL_main(int argc, char *argv[]) {
     snprintf(g_perf_log_path, sizeof(g_perf_log_path), "%s", perf_path);
     snprintf(g_crash_log_path, sizeof(g_crash_log_path), "%s/pp4d_crash.log", base);
     snprintf(g_crash_prev_path, sizeof(g_crash_prev_path), "%s/pp4d_crash.prev.log", base);
+    snprintf(g_last_err_path, sizeof(g_last_err_path), "%s/pp4d_last_error.txt", base);
+    unlink(g_last_err_path);
+    pthread_mutex_lock(&perf_lock);
+    g_boot_err_buf[0] = '\0';
+    pthread_mutex_unlock(&perf_lock);
 
     mkdir(base, 0755);
     mkdir(save_dir, 0755);
@@ -482,14 +561,23 @@ P4D_API int SDL_main(int argc, char *argv[]) {
 
     snprintf(probe, sizeof(probe), "%s/eboot.bin", game_dir);
     int has_game = file_exists(probe);
+    if (!has_game) {
+        snprintf(probe, sizeof(probe), "%s/patch/PCSE00764/eboot.bin", base);
+        has_game = file_exists(probe);
+    }
     snprintf(probe, sizeof(probe), "%s/libgxm_es4.suprx.elf", fw_dir);
     int has_gxm = file_exists(probe);
     snprintf(probe, sizeof(probe), "%s/libgpu_es4.suprx.elf", fw_dir);
     int has_gpu = file_exists(probe);
 
     if (!has_game || !has_gxm || !has_gpu) {
-        LOGE("Missing user dump files (has_game=%d has_gxm=%d has_gpu=%d). Expected game_dir=%s fw_dir=%s",
-             has_game, has_gxm, has_gpu, game_dir, fw_dir);
+        char miss_msg[512];
+        snprintf(miss_msg, sizeof(miss_msg),
+                 "Missing user dump files (has_game=%d has_gxm=%d has_gpu=%d). Expected game_dir=%s fw_dir=%s",
+                 has_game, has_gxm, has_gpu, game_dir, fw_dir);
+        LOGE("%s", miss_msg);
+        perf_log_write_ex(miss_msg, 1);
+        write_last_error(miss_msg);
         return 1;
     }
 
@@ -507,5 +595,24 @@ P4D_API int SDL_main(int argc, char *argv[]) {
     LOGI("Config loaded: fps=%d movie_30=%d ini=%s", cfg.target_fps, cfg.movie_30, ini_path);
     p4d_cheats_init_from_env();
     cfg.headless = 0;
-    return p4d_run(&cfg);
+    int rc = p4d_run(&cfg);
+    if (rc != 0) {
+        fflush(stdout);
+        fflush(stderr);
+        usleep(120000);
+        char fail_buf[512];
+        pthread_mutex_lock(&perf_lock);
+        if (g_boot_err_buf[0]) {
+            snprintf(fail_buf, sizeof(fail_buf), "%s", g_boot_err_buf);
+        } else {
+            snprintf(fail_buf, sizeof(fail_buf),
+                     "El motor termin\xC3\xB3 al iniciar (rc=%d). Revisa pp4d_perf.log.", rc);
+        }
+        pthread_mutex_unlock(&perf_lock);
+        write_last_error(fail_buf);
+        char fmsg[96];
+        snprintf(fmsg, sizeof(fmsg), "[PP4D] Session failed rc=%d", rc);
+        perf_log_write_ex(fmsg, 1);
+    }
+    return rc;
 }

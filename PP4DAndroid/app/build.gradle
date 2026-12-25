@@ -32,6 +32,12 @@ if (hasReleaseSign) {
     }
 }
 
+def appVersionName = '0.4.0-alpha'
+
+base {
+    archivesName = "PP4DAndroid-v${appVersionName}"
+}
+
 android {
     namespace 'com.pp4dandroid.xgowther2102'
     compileSdk 35
@@ -41,8 +47,8 @@ android {
         applicationId 'com.pp4dandroid.xgowther2102'
         minSdk 29
         targetSdk 35
-        versionCode 3
-        versionName '0.3.0-alpha'
+        versionCode 5
+        versionName appVersionName
 
         ndk {
             abiFilters 'arm64-v8a'
